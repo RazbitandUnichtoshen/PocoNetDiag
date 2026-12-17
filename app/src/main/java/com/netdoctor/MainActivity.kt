@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.view.Gravity
 import android.widget.Button
 import android.widget.LinearLayout
@@ -26,6 +27,12 @@ class MainActivity : Activity() {
         starts = options.map { minutes ->
             Button(this).apply { text = "Тест · $minutes минут" }
         }
+        val usageAccess = Button(this).apply {
+            text = "Настроить учёт трафика приложений"
+            setOnClickListener {
+                startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+            }
+        }
 
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -38,6 +45,11 @@ class MainActivity : Activity() {
                 text = "Сессии Wi-Fi и мобильной сети записываются отдельно. Переключения сети и VPN сохраняются как события. Тест продолжает работать с видимым уведомлением, когда приложение свернуто."
                 textSize = 14f
             })
+            addView(TextView(this@MainActivity).apply {
+                text = "Необязательно: разрешение Usage Access позволяет читать системные счётчики трафика по UID отдельно для Wi-Fi и мобильной сети. NetDoctor не сохраняет названия приложений и адреса соединений. На некоторых прошивках статистика может быть недоступна."
+                textSize = 14f
+            })
+            addView(usageAccess)
             starts.forEach { addView(it) }
             addView(stop)
         }
