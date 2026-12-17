@@ -53,6 +53,8 @@ object DiagnosticReportBuilder {
         var firstTimestamp: Long? = null
         var lastTimestamp: Long? = null
         var recordsRead = 0
+        val transferAttempts = LinkedHashMap<GroupKey, Int>()
+        val stalledAt16k = LinkedHashMap<GroupKey, Int>()
         fun metric(transport: String, vpn: Boolean, name: String): Metric {
             val group = groups.getOrPut(GroupKey(transport, vpn)) { LinkedHashMap() }
             return group.getOrPut(name) { Metric() }
@@ -107,6 +109,11 @@ object DiagnosticReportBuilder {
                     }
                     "throughput_probe" -> {
                         recordsRead++
+                        val transferKey = GroupKey(transport, vpn)
+                        transferAttempts[transferKey] = (transferAttempts[transferKey] ?: 0) + 1
+                        if (record.optString("transfer_state") == "stalled_at_16k") {
+                            stalledAt16k[transferKey] = (stalledAt16k[transferKey] ?: 0) + 1
+                        }
                         val value = if (record.isNull("download_kbps")) null else record.optDouble("download_kbps")
                         metric(transport, vpn, "download_kbps").add(value)
                         if (foregroundUid != null) appMetric(foregroundUid, transport, vpn, "download_kbps").add(value)
@@ -179,6 +186,17 @@ object DiagnosticReportBuilder {
             if (https != null && tls != null && https.attempts >= 3 && https.failureRate() >= 0.5 && tls.failureRate() < 0.25) {
                 addHypothesis("https_layer", "suggestive",
                     "На ${key.transport} (VPN=${key.vpn}) TLS проходит, но HTTPS-ответы часто неуспешны. Проверить HTTP-слой, endpoint и ответы сервера.")
+            }
+        }
+
+        for ((key, count) in stalledAt16k) {
+            val attempts = transferAttempts[key] ?: 0
+            if (count >= 2) {
+                addHypothesis("repeatable_16k_transfer_stall", "suggestive",
+                    "На ${key.transport} (VPN=${key.vpn}) загрузка с speed.cloudflare.com повторно останавливалась ровно на 16 384 байтах с тайм-аутом чтения ($count из $attempts проб). Это сильный сетевой симптом, но сам по себе не доказывает DPI: нужны сравнения VPN ON/OFF и контрольный HTTPS-источник.")
+            } else {
+                addHypothesis("possible_16k_transfer_stall", "weak",
+                    "Одна загрузка с speed.cloudflare.com остановилась на 16 384 байтах с тайм-аутом. Повторить измерение; одиночный случай может быть обычным сбоем сети или сервера.")
             }
         }
 
