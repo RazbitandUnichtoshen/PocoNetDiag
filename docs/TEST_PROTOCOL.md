@@ -43,3 +43,12 @@ Record only the selected app's package identifier/label and user-marked phase ti
 - Set per-session and daily transfer caps.
 - Stop probes when the user stops the session, loses connectivity, or reaches the cap.
 - Never run tests covertly or upload without a direct user action.
+
+
+## Separate transport sessions
+- Treat Wi-Fi and cellular as independent test populations.
+- When Android reports a default-network or underlying physical transport transition, close the previous session and create a new session ID.
+- Keep VPN connect/disconnect events inside the active physical transport session.
+- Do not aggregate latency, loss or throughput across Wi-Fi and cellular.
+- If the transport changes during an app-impact A/B test, mark that test interrupted and restart the comparison on the new transport.
+- In the daily report, compare Wi-Fi and mobile results side by side and include the chronological transition timeline.
