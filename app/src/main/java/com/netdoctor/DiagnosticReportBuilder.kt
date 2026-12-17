@@ -43,7 +43,8 @@ object DiagnosticReportBuilder {
         val directory = File(context.filesDir, "diagnostics")
         val files = directory.listFiles()
             ?.filter { it.isFile && it.name.startsWith("netdoctor-") && it.name.endsWith(".jsonl") }
-            ?.sortedBy { it.name } ?: return null
+            ?.sortedBy { it.name }
+            ?.takeLast(MAX_DAYS_TO_ANALYZE) ?: return null
         val groups = LinkedHashMap<GroupKey, LinkedHashMap<String, Metric>>()
         val appGroups = LinkedHashMap<String, LinkedHashMap<String, Metric>>()
         var firstTimestamp: Long? = null
@@ -106,6 +107,12 @@ object DiagnosticReportBuilder {
                         val value = if (record.isNull("download_kbps")) null else record.optDouble("download_kbps")
                         metric(transport, vpn, "download_kbps").add(value)
                         if (foregroundUid != null) appMetric(foregroundUid, transport, vpn, "download_kbps").add(value)
+                    }
+                    "daily_snapshot" -> {
+                        val tcpValue = if (record.isNull("tcp_cloudflare_443_ms")) null else record.optDouble("tcp_cloudflare_443_ms")
+                        val dnsValue = if (record.isNull("dns_example_ms")) null else record.optDouble("dns_example_ms")
+                        metric(transport, vpn, "daily_tcp_cloudflare_443_ms").add(tcpValue)
+                        metric(transport, vpn, "daily_dns_example_ms").add(dnsValue)
                     }
                 }
             }
@@ -184,6 +191,8 @@ object DiagnosticReportBuilder {
         val output = File(directory, "diagnostic-summary-$date.json")
         return try { output.writeText(report.toString(2), Charsets.UTF_8); output } catch (_: Exception) { null }
     }
+
+    private const val MAX_DAYS_TO_ANALYZE = 7
 
     fun latestSummary(context: Context): String? {
         val directory = File(context.filesDir, "diagnostics")
