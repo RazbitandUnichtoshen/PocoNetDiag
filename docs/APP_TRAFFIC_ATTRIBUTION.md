@@ -9,7 +9,8 @@ UsageStatsManager can report app usage and foreground timing after the user gran
 - The user explicitly opens Android's Usage Access settings from NetDoctor.
 - NetDoctor checks the GET_USAGE_STATS app-op before querying.
 - NetworkStatsManager querySummary(TYPE_WIFI, null, start, end) and the corresponding mobile query are used. A null mobile subscriber ID requests aggregate mobile-network data without reading restricted subscriber identifiers.
-- Each result is grouped by UID and contains RX/TX byte totals. Package names, app labels and destinations are not logged.
+- Each result is grouped by UID and contains RX/TX byte totals. Package names, app labels and destinations are not written to diagnostic logs.
+- The most recent result is stored locally. The app screen resolves labels for UIDs with visible packages and shows top consumers separately for Wi-Fi and mobile data. If Android hides a package mapping, the screen falls back to the UID.
 - Sampling is once per minute over a rolling 15-minute query range. Android's accounting uses time buckets that can be much coarser than a minute; results can lag and must not be interpreted as exact minute deltas.
 - Missing permission, null API results and OEM/API failures are recorded as unavailable, not zero traffic.
 
