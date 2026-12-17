@@ -173,7 +173,8 @@ class MainActivity : Activity() {
             val output = StringBuilder("Проверок в отчёте: " + report.optInt("probe_records") + "\n")
             for (index in 0 until hypotheses.length()) {
                 val item = hypotheses.optJSONObject(index) ?: continue
-                output.append("• ").append(item.optString("finding")).append("\n")
+                output.append("• [").append(item.optString("confidence", "weak")).append("] ")
+                    .append(item.optString("finding")).append("\n")
             }
             val groups = report.optJSONObject("groups") ?: org.json.JSONObject()
             output.append("\nПО СЕТЯМ И VPN:\n")
