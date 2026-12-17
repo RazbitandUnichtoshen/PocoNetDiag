@@ -42,3 +42,9 @@ The future upload feature must refuse to send logs when the target repository is
 - Raw JSONL logs stay in app-internal storage by default.
 - Per-app labels are resolved only for the on-device display; JSONL stores UID and byte counts.
 - No automatic background upload.
+
+
+## Extended diagnostic records
+The detailed run records TCP/DNS every 10 seconds, TLS/HTTPS every 30 seconds, network capability/signal estimates every 30 seconds, and a bounded 256 KiB HTTPS download every five minutes. This is approximately 3 MiB/hour of throughput-test downloads. It also records foreground UID transitions and the UID active during probes when Usage Access is granted. Package names and labels remain on-device and are not written to JSONL. The local summary groups by transport/VPN and foreground UID.
+
+The foreground service runs up to 5h30 with an ongoing notification and sticky restart bounded by a saved deadline. WorkManager snapshots continue approximately every 15 minutes as a best-effort fallback. Neither mechanism can bypass force-stop or all HyperOS battery restrictions.
