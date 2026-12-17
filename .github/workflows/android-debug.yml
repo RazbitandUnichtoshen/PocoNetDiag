@@ -1,12 +1,6 @@
 name: Android debug APK
 on:
   workflow_dispatch:
-  push:
-    paths:
-      - "app/**"
-      - "*.gradle.kts"
-      - "gradle.properties"
-      - ".github/workflows/android-debug.yml"
 
 jobs:
   build:
