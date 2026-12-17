@@ -5,6 +5,8 @@ import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.Bundle
 import android.provider.Settings
 import android.text.format.DateFormat
@@ -21,6 +23,13 @@ class MainActivity : Activity() {
     private lateinit var trafficSummary: TextView
     private lateinit var stop: Button
     private lateinit var starts: List<Button>
+    private val refreshHandler = Handler(Looper.getMainLooper())
+    private val refreshRunnable = object : Runnable {
+        override fun run() {
+            refreshTrafficSummary()
+            refreshHandler.postDelayed(this, 15_000L)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -35,7 +44,11 @@ class MainActivity : Activity() {
         val usageAccess = Button(this).apply {
             text = "Настроить учёт трафика приложений"
             setOnClickListener {
-                startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+                try {
+                    startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+                } catch (_: Exception) {
+                    status.text = "Не удалось открыть настройки Usage Access на этой прошивке."
+                }
             }
         }
         val startDaily = Button(this).apply {
@@ -106,6 +119,13 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         refreshTrafficSummary()
+        refreshHandler.removeCallbacks(refreshRunnable)
+        refreshHandler.postDelayed(refreshRunnable, 15_000L)
+    }
+
+    override fun onPause() {
+        refreshHandler.removeCallbacks(refreshRunnable)
+        super.onPause()
     }
 
     private fun refreshTrafficSummary() {
