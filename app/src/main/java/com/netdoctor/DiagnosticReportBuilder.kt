@@ -39,7 +39,10 @@ object DiagnosticReportBuilder {
             .put("median", median() ?: JSONObject.NULL).put("p95", p95() ?: JSONObject.NULL)
     }
 
-    fun buildAndSave(context: Context): File? {
+    fun buildAndSave(context: Context): File? =
+        DiagnosticLog.withWriteLock { buildAndSaveLocked(context) }
+
+    private fun buildAndSaveLocked(context: Context): File? {
         val directory = File(context.filesDir, "diagnostics")
         val files = directory.listFiles()
             ?.filter { it.isFile && it.name.startsWith("netdoctor-") && it.name.endsWith(".jsonl") }
@@ -228,11 +231,11 @@ object DiagnosticReportBuilder {
 
     private const val MAX_DAYS_TO_ANALYZE = 7
 
-    fun latestSummary(context: Context): String? {
+    fun latestSummary(context: Context): String? = DiagnosticLog.withWriteLock {
         val directory = File(context.filesDir, "diagnostics")
         val file = directory.listFiles()
             ?.filter { it.isFile && it.name.startsWith("diagnostic-summary-") && it.name.endsWith(".json") }
-            ?.maxByOrNull { it.lastModified() } ?: return null
-        return try { file.readText(Charsets.UTF_8) } catch (_: Exception) { null }
+            ?.maxByOrNull { it.lastModified() }
+        if (file == null) null else try { file.readText(Charsets.UTF_8) } catch (_: Exception) { null }
     }
 }
