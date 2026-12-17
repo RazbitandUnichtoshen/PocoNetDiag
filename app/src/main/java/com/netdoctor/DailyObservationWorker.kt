@@ -73,6 +73,7 @@ class DailyObservationWorker(
                 .put("transport", transport)
                 .put("vpn_active", vpn)
                 .put("tcp_cloudflare_443_ms", tcpProbe("1.1.1.1", 443, 1800) ?: JSONObject.NULL)
+                .put("dns_example_ms", dnsProbe("example.com") ?: JSONObject.NULL)
                 .put("app_traffic_available", traffic.available)
                 .put("app_traffic_reason", traffic.reason ?: JSONObject.NULL)
                 .put("window_start_epoch_ms", traffic.windowStartMs)
@@ -127,6 +128,16 @@ class DailyObservationWorker(
             else -> "unknown"
         }
         return transport to vpn
+    }
+
+    private fun dnsProbe(host: String): Long? {
+        val started = android.os.SystemClock.elapsedRealtime()
+        return try {
+            java.net.InetAddress.getAllByName(host)
+            android.os.SystemClock.elapsedRealtime() - started
+        } catch (_: Exception) {
+            null
+        }
     }
 
     private fun tcpProbe(host: String, port: Int, timeoutMs: Int): Long? {
