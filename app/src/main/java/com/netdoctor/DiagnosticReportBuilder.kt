@@ -99,7 +99,7 @@ object DiagnosticReportBuilder {
                         }
                         for (prefix in listOf("https_cloudflare", "https_google_204")) {
                             val timeField = "${prefix}_ms"
-                            val statusField = "${prefix}_status"
+                            val statusField = if (prefix == "https_google_204") "https_google_status" else "${prefix}_status"
                             val time = if (record.isNull(timeField)) null else record.optDouble(timeField)
                             val status = if (record.isNull(statusField)) -1 else record.optInt(statusField, -1)
                             metric(transport, vpn, "${prefix}_response_ms").add(time, time != null && status in 200..299)
