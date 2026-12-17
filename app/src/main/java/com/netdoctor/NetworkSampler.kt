@@ -219,7 +219,12 @@ class NetworkSampler(
                                 .put("bytes_received", result?.bytes ?: JSONObject.NULL)
                                 .put("duration_ms", result?.durationMs ?: JSONObject.NULL)
                                 .put("download_kbps", result?.kbps ?: JSONObject.NULL)
-                                .put("endpoint", "cloudflare_speed_test_256k"))
+                                .put("http_status", result?.httpStatus ?: JSONObject.NULL)
+                                .put("content_length", result?.contentLength ?: JSONObject.NULL)
+                                .put("target_bytes", MAX_THROUGHPUT_BYTES)
+                                .put("transfer_state", result?.state ?: "connection_failed")
+                                .put("transfer_error", result?.error ?: JSONObject.NULL)
+                                .put("endpoint", "speed.cloudflare.com"))
                             lastProbeSummary = "DL=${result?.kbps?.let { String.format(java.util.Locale.US, "%.0f", it) } ?: "×"} kbps"
                         } catch (e: Exception) {
                             log.append(errorRecord("throughput", e))
@@ -316,8 +321,12 @@ class NetworkSampler(
         }
     }
 
-    private data class ThroughputResult(val bytes: Long, val durationMs: Long, val kbps: Double)
+    private data class ThroughputResult(
+        val bytes: Long, val durationMs: Long, val kbps: Double?,
+        val httpStatus: Int?, val contentLength: Long?, val state: String, val error: String?
+    )
 
+    /** Retain partial bytes on timeout; a 16 KiB plateau alone is not proof of DPI. */
     private fun throughputProbe(maxBytes: Long): ThroughputResult? {
         val connection = try {
             (URL("https://speed.cloudflare.com/__down?bytes=$maxBytes").openConnection() as HttpsURLConnection).apply {
@@ -332,20 +341,38 @@ class NetworkSampler(
         } catch (_: Exception) { return null }
         return try {
             val started = SystemClock.elapsedRealtime()
+            val status = connection.responseCode
+            val contentLength = connection.contentLengthLong.takeIf { it >= 0L }
+            if (status !in 200..299) {
+                val duration = (SystemClock.elapsedRealtime() - started).coerceAtLeast(1L)
+                return ThroughputResult(0L, duration, null, status, contentLength, "http_error", null)
+            }
             var total = 0L
+            var readError: String? = null
             val buffer = ByteArray(8192)
-            connection.inputStream.use { input ->
-                while (total < maxBytes) {
-                    val remaining = (maxBytes - total).coerceAtMost(buffer.size.toLong()).toInt()
-                    val count = input.read(buffer, 0, remaining)
-                    if (count < 0) break
-                    total += count
+            try {
+                connection.inputStream.use { input ->
+                    while (total < maxBytes) {
+                        val remaining = (maxBytes - total).coerceAtMost(buffer.size.toLong()).toInt()
+                        val count = input.read(buffer, 0, remaining)
+                        if (count < 0) break
+                        total += count
+                    }
                 }
+            } catch (e: Exception) {
+                readError = e.javaClass.simpleName
             }
             val duration = (SystemClock.elapsedRealtime() - started).coerceAtLeast(1L)
-            if (total == 0L) null else ThroughputResult(total, duration, total * 8.0 / duration)
-        } catch (_: Exception) {
-            null
+            val state = when {
+                total >= maxBytes -> "complete"
+                total == 16_384L && readError == "SocketTimeoutException" -> "stalled_at_16k"
+                readError != null -> "read_error"
+                else -> "early_eof"
+            }
+            val speed = if (total > 0L) total * 8.0 / duration else null
+            ThroughputResult(total, duration, speed, status, contentLength, state, readError)
+        } catch (e: Exception) {
+            ThroughputResult(0L, 1L, null, null, null, "connection_error", e.javaClass.simpleName)
         } finally {
             connection.disconnect()
         }
