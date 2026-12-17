@@ -3,7 +3,6 @@ package com.netdoctor
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
-import android.os.Build
 import androidx.work.Worker
 import androidx.work.WorkerParameters
 import org.json.JSONObject
