@@ -182,10 +182,13 @@ class MainActivity : Activity() {
                 val key = keys.next()
                 val metrics = groups.optJSONObject(key) ?: continue
                 val speed = metrics.optJSONObject("download_kbps")
+                val early = metrics.optJSONObject("vpn_transition_initial_kbps")
+                val late = metrics.optJSONObject("vpn_transition_late_kbps")
                 val tcp = metrics.optJSONObject("tcp_cloudflare_443_ms")
                 val dns = metrics.optJSONObject("dns_example_ms")
                 output.append(key)
                 if (speed != null && !speed.isNull("median")) output.append(" · DL медиана ").append(String.format(java.util.Locale.US, "%.0f", speed.optDouble("median"))).append(" kbps")
+                if (early != null && late != null && !early.isNull("median") && !late.isNull("median")) output.append(" · после VPN: старт ").append(String.format(java.util.Locale.US, "%.0f", early.optDouble("median"))).append(" → 30–70с ").append(String.format(java.util.Locale.US, "%.0f", late.optDouble("median"))).append(" kbps")
                 if (tcp != null) output.append(" · TCP ошибки ").append(String.format(java.util.Locale.US, "%.0f%%", tcp.optDouble("failure_rate") * 100))
                 if (dns != null) output.append(" · DNS ошибки ").append(String.format(java.util.Locale.US, "%.0f%%", dns.optDouble("failure_rate") * 100))
                 output.append("\n")
