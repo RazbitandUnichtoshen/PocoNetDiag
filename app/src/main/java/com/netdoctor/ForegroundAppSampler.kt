@@ -15,6 +15,8 @@ class ForegroundAppSampler(context: Context) {
     private var lastQueryMs = (System.currentTimeMillis() - INITIAL_LOOKBACK_MS).coerceAtLeast(0L)
     private var foregroundUid: Int? = null
 
+    fun currentUid(): Int? = foregroundUid
+
     fun poll(): JSONObject? {
         if (!AppTrafficSampler(appContext).hasUsageAccess()) return null
         val now = System.currentTimeMillis()
