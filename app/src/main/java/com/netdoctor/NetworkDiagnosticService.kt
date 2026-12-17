@@ -36,6 +36,7 @@ class NetworkDiagnosticService : Service() {
     private var samplingJob: Job? = null
     private var lastNotificationAt = 0L
     private var lastAppTrafficAt = 0L
+    private var lastReportAt = 0L
     private var appTrafficUnavailableLogged = false
 
     override fun onCreate() {
@@ -102,6 +103,10 @@ class NetworkDiagnosticService : Service() {
                                 getSystemService(NotificationManager::class.java)
                                     .notify(NOTIFICATION_ID, buildNotification(sample))
                             }
+                            if (now - lastReportAt >= REPORT_INTERVAL_MS) {
+                                lastReportAt = now
+                                DiagnosticReportBuilder.buildAndSave(this@NetworkDiagnosticService)
+                            }
                             if (now - lastAppTrafficAt >= APP_TRAFFIC_INTERVAL_MS) {
                                 lastAppTrafficAt = now
                                 if (appTrafficSampling.compareAndSet(false, true)) {
@@ -127,6 +132,7 @@ class NetworkDiagnosticService : Service() {
                         .put("timestamp_epoch_ms", System.currentTimeMillis())
                         .put("error", e.javaClass.simpleName))
                 } finally {
+                    DiagnosticReportBuilder.buildAndSave(this@NetworkDiagnosticService)
                     clearDeadline()
                     stopForeground(STOP_FOREGROUND_REMOVE)
                     stopSelf()
@@ -267,6 +273,7 @@ class NetworkDiagnosticService : Service() {
         const val DEFAULT_DURATION_MS = 5L * 60L * 60L * 1000L + 30L * 60L * 1000L
         private const val APP_TRAFFIC_INTERVAL_MS = 60_000L
         private const val NOTIFICATION_UPDATE_INTERVAL_MS = 10_000L
+        private const val REPORT_INTERVAL_MS = 15 * 60_000L
         private const val CHANNEL_ID = "netdoctor_diagnostics"
         private const val NOTIFICATION_ID = 4102
         private const val PREFS_NAME = "netdoctor_diagnostic_state"
