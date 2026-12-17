@@ -4,12 +4,12 @@
 Determine whether VPN degradation is associated with mobile-network conditions, VPN path/server behavior, Android power management, or activity from a selected app. This protocol is observational and does not assume malicious intent.
 
 ## Sampling plan
-- Latency/reachability: one probe per second, with monotonic and wall-clock timestamps.
-- Use at least two independent HTTPS targets and one DNS timing probe. Avoid treating ICMP-only failure as proof of internet failure.
-- Throughput: small bounded HTTPS download/upload probes every 30–60 seconds; configurable data cap and clear disclosure.
-- Record timeout, DNS failure, TLS/connect failure and HTTP status separately.
+- Lightweight JSONL records: once per second, with monotonic and wall-clock timestamps.
+- Current reachability probes: TCP connect to two fixed endpoints and DNS resolution every 10 seconds. TLS, HTTPS status and throughput probes are planned but not yet implemented.
+- Record timeout, DNS failure and TCP connect failure separately.
 - Record network handovers and VPN state changes when Android exposes them.
-- Store raw samples locally; calculate rolling median, p95, jitter, timeout ratio and throughput trend.
+- Store raw samples locally; calculate rolling median, p95, jitter, timeout ratio and throughput trend in a later analysis layer.
+- Optional per-UID app traffic query: once per minute over a rolling 15-minute range. Android's internal accounting buckets may be much coarser, so these values are not exact per-minute deltas.
 
 ## Session durations
 Offer 10, 30 and 60 minute sessions. Default to 10 minutes and a conservative data budget. The user must explicitly start and stop each session.
@@ -30,7 +30,7 @@ For each user-selected app, perform:
 4. Force-stop it only if the user chooses to do so; observe 5 more minutes.
 5. Repeat the baseline and app phases in reverse order where practical.
 
-Record only the selected app's package identifier/label and user-marked phase timestamps. Android Usage Access may provide limited aggregate foreground/usage events after the user explicitly grants access; it does not provide universal per-app packet inspection. Do not request Accessibility, notification, or packet-capture permissions for this feature.
+Current implementation can report approximate per-UID byte totals by Wi-Fi/mobile network type and display app labels locally for observed UIDs. It does not yet record foreground phases or prove which app was active at each exact byte-counter interval. Do not treat a traffic total as evidence of deliberate interference.
 
 ## Interpretation
 - A repeatable degradation during the same app phase, followed by recovery after the phase, is a correlation worth investigating.
@@ -44,11 +44,11 @@ Record only the selected app's package identifier/label and user-marked phase ti
 - Stop probes when the user stops the session, loses connectivity, or reaches the cap.
 - Never run tests covertly or upload without a direct user action.
 
-
 ## Separate transport sessions
 - Treat Wi-Fi and cellular as independent test populations.
 - When Android reports a default-network or underlying physical transport transition, close the previous session and create a new session ID.
-- Keep VPN connect/disconnect events inside the active physical transport session.
+- If VPN is the default route and Android exposes more than one possible physical network without identifying the underlying one, label the transport unknown rather than guessing.
+- Keep VPN connect/disconnect events inside the active transport session.
 - Do not aggregate latency, loss or throughput across Wi-Fi and cellular.
 - If the transport changes during an app-impact A/B test, mark that test interrupted and restart the comparison on the new transport.
 - In the daily report, compare Wi-Fi and mobile results side by side and include the chronological transition timeline.
