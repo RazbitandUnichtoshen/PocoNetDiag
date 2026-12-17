@@ -12,8 +12,9 @@ import android.os.Process
  * Reads Android aggregate per-UID byte counters after the user grants Usage Access.
  * Package names and traffic destinations are deliberately not collected.
  *
- * The requested range is a rolling 15-minute window. Android stores usage in time
- * buckets whose granularity may be much coarser, so values can lag or jump.
+ * The requested range can be a rolling 15-minute window or a day-to-date window.
+ * Android stores usage in time buckets whose granularity may be much coarser, so
+ * values can lag or jump and must not be interpreted as exact real-time deltas.
  */
 class AppTrafficSampler(context: Context) {
     private val appContext = context.applicationContext
@@ -45,8 +46,11 @@ class AppTrafficSampler(context: Context) {
         }
     }
 
-    fun sample(nowMs: Long = System.currentTimeMillis()): Result {
-        val start = (nowMs - WINDOW_MS).coerceAtLeast(0L)
+    fun sample(
+        nowMs: Long = System.currentTimeMillis(),
+        requestedStartMs: Long = (nowMs - DEFAULT_WINDOW_MS).coerceAtLeast(0L)
+    ): Result {
+        val start = requestedStartMs.coerceAtLeast(0L).coerceAtMost(nowMs)
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
             return Result(false, "requires_android_10", start, nowMs)
         }
@@ -94,6 +98,6 @@ class AppTrafficSampler(context: Context) {
     }
 
     companion object {
-        private const val WINDOW_MS = 15 * 60 * 1000L
+        private const val DEFAULT_WINDOW_MS = 15 * 60 * 1000L
     }
 }
