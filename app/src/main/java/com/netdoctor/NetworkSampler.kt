@@ -103,10 +103,11 @@ class NetworkSampler(
                                 .put("timestamp_epoch_ms", System.currentTimeMillis())
                                 .put("session_id", probeSession?.sessionId ?: JSONObject.NULL)
                                 .put("transport", probeSession?.transport ?: "unknown")
-                                .put("tls_cloudflare_ms", tls ?: JSONObject.NULL)
+                                .put("tls_cloudflare_tcp_connect_ms", tls?.first ?: JSONObject.NULL)
+                                .put("tls_cloudflare_handshake_ms", tls?.second ?: JSONObject.NULL)
                                 .put("https_google_204_ms", https?.first ?: JSONObject.NULL)
                                 .put("https_google_status", https?.second ?: JSONObject.NULL))
-                            lastProbeSummary += " · TLS=${tls ?: "—"} ms · HTTPS=${https?.second ?: "—"}"
+                            lastProbeSummary += " · TLS=${tls?.second ?: "—"} ms · HTTPS=${https?.second ?: "—"}"
                         } catch (e: Exception) {
                             log.append(JSONObject()
                                 .put("record_type", "probe_error")
@@ -151,20 +152,25 @@ class NetworkSampler(
         }
     }
 
-    private fun tlsHandshakeProbe(host: String, port: Int, timeoutMs: Int): Long? {
-        val started = SystemClock.elapsedRealtime()
+    private fun tlsHandshakeProbe(host: String, port: Int, timeoutMs: Int): Pair<Long, Long>? {
         return try {
             val factory = SSLSocketFactory.getDefault() as SSLSocketFactory
+            var connectMs = 0L
+            var handshakeMs = 0L
             (factory.createSocket() as SSLSocket).use { socket ->
+                var started = SystemClock.elapsedRealtime()
                 socket.connect(InetSocketAddress(host, port), timeoutMs)
+                connectMs = SystemClock.elapsedRealtime() - started
                 socket.soTimeout = timeoutMs
                 val parameters = socket.sslParameters
                 parameters.serverNames = listOf(SNIHostName(host))
                 parameters.endpointIdentificationAlgorithm = "HTTPS"
                 socket.sslParameters = parameters
+                started = SystemClock.elapsedRealtime()
                 socket.startHandshake()
+                handshakeMs = SystemClock.elapsedRealtime() - started
             }
-            SystemClock.elapsedRealtime() - started
+            connectMs to handshakeMs
         } catch (_: Exception) {
             null
         }
