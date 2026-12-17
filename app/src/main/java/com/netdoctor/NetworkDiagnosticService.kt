@@ -26,6 +26,7 @@ class NetworkDiagnosticService : Service() {
     private lateinit var tracker: NetworkSessionTracker
     private lateinit var log: DiagnosticLog
     private lateinit var appTrafficSampler: AppTrafficSampler
+    private lateinit var appTrafficStore: AppTrafficSnapshotStore
     private var lastNotificationAt = 0L
     private var lastAppTrafficAt = 0L
     private var appTrafficUnavailableLogged = false
@@ -36,6 +37,7 @@ class NetworkDiagnosticService : Service() {
         log = DiagnosticLog(this)
         tracker = NetworkSessionTracker(this) { event -> log.append(event) }
         appTrafficSampler = AppTrafficSampler(this)
+        appTrafficStore = AppTrafficSnapshotStore(this)
         tracker.start()
     }
 
@@ -94,7 +96,7 @@ class NetworkDiagnosticService : Service() {
             return
         }
         appTrafficUnavailableLogged = false
-        log.append(JSONObject()
+        val record = JSONObject()
             .put("record_type", "app_traffic_window")
             .put("timestamp_epoch_ms", System.currentTimeMillis())
             .put("window_start_epoch_ms", result.windowStartMs)
@@ -102,7 +104,9 @@ class NetworkDiagnosticService : Service() {
             .put("window_duration_ms", result.windowEndMs - result.windowStartMs)
             .put("accounting_note", "rolling_window_totals_not_interval_deltas")
             .put("wifi_by_uid", result.wifi.toJsonArray())
-            .put("mobile_by_uid", result.mobile.toJsonArray()))
+            .put("mobile_by_uid", result.mobile.toJsonArray())
+        log.append(record)
+        appTrafficStore.save(record)
     }
 
     private fun List<AppTrafficSampler.UidTraffic>.toJsonArray(): JSONArray {
