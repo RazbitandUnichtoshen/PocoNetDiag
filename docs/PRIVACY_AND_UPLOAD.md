@@ -51,3 +51,6 @@ The foreground service runs up to 5h30 with an ongoing notification and sticky r
 
 
 Transition-triggered throughput: after VPN or physical-network changes, collect up to seven 256 KiB HTTPS samples at 10-second intervals for 70 seconds. This is specifically intended to capture speed decay during the first 30 seconds; each burst may transfer up to about 1.75 MiB.
+
+## User-controlled export
+The app can build a ZIP containing up to seven daily JSONL logs and summary JSON files, show a confirmation prompt, and open the Android share sheet. UID values are included for app correlation; package names and labels are not stored. There is no automatic upload. The current GitHub repository is public, so raw device logs must not be committed here. A private-repository uploader is not implemented.
