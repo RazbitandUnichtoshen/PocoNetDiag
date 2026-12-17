@@ -33,7 +33,7 @@ Focused test:
 - TCP connect to two fixed endpoints and DNS resolution every 10 seconds.
 - TLS handshake to a named TLS endpoint and HTTPS GET/status to a 204 endpoint every 30 seconds.
 - TLS and HTTPS probes run asynchronously and write separate result records, so slow handshakes do not block the one-second sampling loop.
-- Bounded download throughput probes are planned but not yet implemented.
+- A bounded 256 KiB HTTPS download runs every five minutes during detailed mode.
 
 Daily observation:
 - WorkManager performs a short best-effort snapshot approximately every 15 minutes.
@@ -54,19 +54,19 @@ Daily observation:
 - Record per-UID RX/TX byte totals without package names by default. UID-to-app labels are resolved locally for the top-consumer screen and are not written to logs.
 - Focused tests query a rolling 15-minute range once per minute. Daily snapshots query from local midnight to the current time. Android network statistics use time buckets that may be much coarser, so values are approximate totals, not precise per-minute deltas.
 - Mark unsupported, permission-denied and missing data explicitly. Do not fabricate per-app attribution from total mobile byte counters.
-- UsageStats foreground events are timing context only; they are not network-byte counters.
+- UsageStats foreground events are timing context only, not byte counters; current foreground UID is attached to each probe when permission is granted.
 - If the OEM/API blocks reliable per-UID data, show Android's own Data usage screen as the authoritative fallback.
 
 ### F. Resource pressure
-- Sample app process state only where public APIs permit.
-- Record device memory pressure, battery saver and thermal status where available.
+- Record foreground app UID transitions through UsageStats when permitted.
+- Device memory pressure, battery saver and thermal history are not yet implemented.
 - Do not use Accessibility, notification access, root, packet sniffing, TLS interception or hidden background surveillance.
 
 ## Test modes
 
 ### Focused foreground test
-- User-started 10 / 30 / 60 minute sessions with a visible ongoing notification.
-- One-second lightweight records, 10-second TCP/DNS probes and 30-second TLS/HTTPS probes.
+- One-button detailed session capped at 5h30 with ongoing notification and bounded partial wake lock.
+- One-second state records, 10-second TCP/DNS probes, 30-second TLS/HTTPS/network-environment probes and five-minute bounded throughput probes.
 - If Android kills the process, mark the gap; do not fabricate continuity.
 
 ### Daily background observation
