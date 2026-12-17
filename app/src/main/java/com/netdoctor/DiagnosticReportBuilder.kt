@@ -53,8 +53,8 @@ object DiagnosticReportBuilder {
         var firstTimestamp: Long? = null
         var lastTimestamp: Long? = null
         var recordsRead = 0
-        val transferAttempts = LinkedHashMap<GroupKey, Int>()
-        val stalledAt16k = LinkedHashMap<GroupKey, Int>()
+        val transferAttempts = LinkedHashMap<String, Int>()
+        val stalledAt16k = LinkedHashMap<String, Int>()
         fun metric(transport: String, vpn: Boolean, name: String): Metric {
             val group = groups.getOrPut(GroupKey(transport, vpn)) { LinkedHashMap() }
             return group.getOrPut(name) { Metric() }
@@ -110,14 +110,17 @@ object DiagnosticReportBuilder {
                     "throughput_probe" -> {
                         recordsRead++
                         val transferKey = GroupKey(transport, vpn)
-                        transferAttempts[transferKey] = (transferAttempts[transferKey] ?: 0) + 1
+                        val endpoint = record.optString("endpoint", "unknown")
+                        val endpointKey = "${transferKey.id()}|endpoint=$endpoint"
+                        transferAttempts[endpointKey] = (transferAttempts[endpointKey] ?: 0) + 1
                         if (record.optString("transfer_state") == "stalled_at_16k") {
-                            stalledAt16k[transferKey] = (stalledAt16k[transferKey] ?: 0) + 1
+                            stalledAt16k[endpointKey] = (stalledAt16k[endpointKey] ?: 0) + 1
                         }
                         val value = if (record.isNull("download_kbps")) null else record.optDouble("download_kbps")
                         val transferState = record.optString("transfer_state")
                         val transferComplete = if (transferState.isEmpty()) value != null else transferState == "complete"
                         metric(transport, vpn, "download_kbps").add(value, transferComplete)
+                        metric(transport, vpn, "download_${endpoint}_kbps").add(value, transferComplete)
                         if (foregroundUid != null) appMetric(foregroundUid, transport, vpn, "download_kbps")
                             .add(value, transferComplete)
                         if (record.optString("probe_mode") == "transition_burst" &&
@@ -194,12 +197,15 @@ object DiagnosticReportBuilder {
 
         for ((key, count) in stalledAt16k) {
             val attempts = transferAttempts[key] ?: 0
+            val keyParts = key.split("|endpoint=", limit = 2)
+            val networkGroup = keyParts.firstOrNull() ?: "unknown"
+            val endpoint = keyParts.getOrElse(1) { "unknown" }
             if (count >= 2) {
                 addHypothesis("repeatable_16k_transfer_stall", "suggestive",
-                    "На ${key.transport} (VPN=${key.vpn}) загрузка с speed.cloudflare.com повторно останавливалась ровно на 16 384 байтах с тайм-аутом чтения ($count из $attempts проб). Это сильный сетевой симптом, но сам по себе не доказывает DPI: нужны сравнения VPN ON/OFF и контрольный HTTPS-источник.")
+                    "На $networkGroup независимый endpoint=$endpoint повторно останавливал загрузку ровно на 16 384 байтах с тайм-аутом чтения ($count из $attempts проб). Сравнение двух провайдеров помогает отличить сетевую проблему от сбоя одного сервера, но само по себе не доказывает DPI.")
             } else {
                 addHypothesis("possible_16k_transfer_stall", "weak",
-                    "Одна загрузка с speed.cloudflare.com остановилась на 16 384 байтах с тайм-аутом. Повторить измерение; одиночный случай может быть обычным сбоем сети или сервера.")
+                    "Одна загрузка с endpoint=$endpoint остановилась на 16 384 байтах с тайм-аутом. Нужны повтор и сравнение со вторым независимым источником.")
             }
         }
 
@@ -262,7 +268,7 @@ object DiagnosticReportBuilder {
             "Пока нет устойчивого сигнала для локализации причины. Нужны повторные сравнения VPN ON/OFF на одном транспорте и достаточное число проб.")
 
         val report = JSONObject()
-            .put("report_version", 1)
+            .put("report_version", 2)
             .put("generated_at_epoch_ms", System.currentTimeMillis())
             .put("first_record_epoch_ms", firstTimestamp ?: JSONObject.NULL)
             .put("last_record_epoch_ms", lastTimestamp ?: JSONObject.NULL)
