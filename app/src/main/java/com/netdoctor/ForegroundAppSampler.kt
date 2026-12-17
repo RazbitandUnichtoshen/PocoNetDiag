@@ -44,17 +44,17 @@ class ForegroundAppSampler(context: Context) {
                 } catch (_: Exception) {
                     continue
                 }
-                when (event.eventType) {
-                    UsageEvents.Event.ACTIVITY_RESUMED,
-                    UsageEvents.Event.MOVE_TO_FOREGROUND -> {
+                when {
+                    event.eventType == UsageEvents.Event.ACTIVITY_RESUMED ||
+                        event.eventType == UsageEvents.Event.MOVE_TO_FOREGROUND -> {
                         if (foregroundUid != uid) {
                             foregroundUid = uid
                             changed = true
                         }
                     }
-                    UsageEvents.Event.ACTIVITY_PAUSED,
-                    UsageEvents.Event.ACTIVITY_STOPPED,
-                    UsageEvents.Event.MOVE_TO_BACKGROUND -> {
+                    event.eventType == UsageEvents.Event.ACTIVITY_PAUSED ||
+                        event.eventType == UsageEvents.Event.ACTIVITY_STOPPED ||
+                        event.eventType == UsageEvents.Event.MOVE_TO_BACKGROUND -> {
                         if (foregroundUid == uid) {
                             foregroundUid = null
                             changed = true
@@ -73,6 +73,7 @@ class ForegroundAppSampler(context: Context) {
             lastQueryMs = now
             null
         } catch (_: Exception) {
+            foregroundUid = null
             lastQueryMs = now
             null
         }
