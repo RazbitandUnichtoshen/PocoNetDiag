@@ -42,3 +42,22 @@ A correlation between an app being active and VPN degradation is not proof that 
 - Focused tests use a visible foreground service and are limited to 60 minutes in the current UI.
 - Android 15 limits dataSync foreground services to six aggregate hours per 24 hours for apps targeting API 35. NetDoctor logs the timeout and stops cleanly.
 - Daily WorkManager snapshots are approximate and may be delayed by Doze, battery restrictions or HyperOS power management.
+
+
+## Unified full diagnostics (current implementation)
+Tap **НАЧАТЬ ПОЛНУЮ ДИАГНОСТИКУ** once. It starts a user-visible foreground session for up to 5h30 and also schedules an immediate WorkManager snapshot plus best-effort 15-minute daily snapshots. The ongoing notification includes a Stop action. **ОСТАНОВИТЬ ВСЁ** cancels both modes.
+
+The foreground service uses START_STICKY and a saved wall-clock deadline, so ordinary process recreation can resume the remaining time. It cannot defeat Android force-stop, user force-stop, reboot, or aggressive OEM battery management. On POCO/HyperOS, set NetDoctor battery use to No restrictions in app settings and enable autostart if offered.
+
+Detailed probes:
+- Network/VPN state every second; Wi-Fi, cellular, unknown and multiple-underlying VPN routes stay separate.
+- TCP to multiple IP endpoints and system DNS every 10 seconds.
+- TLS handshake and HTTPS response/status every 30 seconds.
+- Network validation, captive portal, estimated first-hop bandwidth and reported signal strength every 30 seconds.
+- Bounded 256 KiB HTTPS download every five minutes (about 3 MiB/hour).
+- Optional per-UID byte totals and foreground-app transitions with Usage Access.
+- Probe records include transport, VPN state and foreground UID where available.
+
+A local report groups results by transport and VPN state, calculates failures, median/p95 and throughput, and records hypotheses for DNS/TCP/TLS/HTTPS/VPN-path issues. Foreground UID metrics are grouped separately. These are correlations, not proof of intentional interference.
+
+APK compilation and actual POCO/HyperOS background behavior are not yet verified. The manual-only workflow remains disabled for automatic push builds.
