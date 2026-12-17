@@ -300,6 +300,8 @@ class NetworkSampler(
                 requestMethod = "GET"
                 instanceFollowRedirects = false
                 useCaches = false
+                setRequestProperty("Connection", "close")
+                setRequestProperty("Cache-Control", "no-cache")
             }
         } catch (_: Exception) { return null }
         return try {
@@ -324,6 +326,8 @@ class NetworkSampler(
                 requestMethod = "GET"
                 instanceFollowRedirects = false
                 useCaches = false
+                setRequestProperty("Connection", "close")
+                setRequestProperty("Cache-Control", "no-cache")
             }
         } catch (_: Exception) { return null }
         return try {
