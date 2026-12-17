@@ -115,10 +115,13 @@ object DiagnosticReportBuilder {
                             stalledAt16k[transferKey] = (stalledAt16k[transferKey] ?: 0) + 1
                         }
                         val value = if (record.isNull("download_kbps")) null else record.optDouble("download_kbps")
-                        metric(transport, vpn, "download_kbps").add(value)
-                        if (foregroundUid != null) appMetric(foregroundUid, transport, vpn, "download_kbps").add(value)
+                        val transferState = record.optString("transfer_state")
+                        val transferComplete = if (transferState.isEmpty()) value != null else transferState == "complete"
+                        metric(transport, vpn, "download_kbps").add(value, transferComplete)
+                        if (foregroundUid != null) appMetric(foregroundUid, transport, vpn, "download_kbps")
+                            .add(value, transferComplete)
                         if (record.optString("probe_mode") == "transition_burst" &&
-                            record.optString("trigger_reason") == "vpn_state_changed" && value != null) {
+                            record.optString("trigger_reason") == "vpn_state_changed" && transferComplete && value != null) {
                             val since = record.optLong("elapsed_since_trigger_ms", -1L)
                             if (since in 0..10_000L) metric(transport, vpn, "vpn_transition_initial_kbps").add(value)
                             if (since >= 30_000L) metric(transport, vpn, "vpn_transition_late_kbps").add(value)
