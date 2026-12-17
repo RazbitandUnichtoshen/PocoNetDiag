@@ -18,7 +18,7 @@ The service uses START_STICKY and a saved wall-clock deadline, so ordinary proce
 - TCP connect checks to multiple independent IP endpoints and system DNS timings every 10 seconds.
 - TLS TCP-connect/handshake and HTTPS response/status checks every 30 seconds.
 - Network validation, captive portal, estimated first-hop bandwidth and reported signal strength every 30 seconds, when Android exposes them.
-- Bounded 256 KiB HTTPS download every five minutes (about 3 MiB/hour).
+- Bounded 256 KiB HTTPS download every five minutes (about 3 MiB/hour), plus a 70-second burst at 10-second intervals after VPN or physical-network transitions to catch the reported first-30-second speed decay. Each transition burst can add up to about 1.75 MiB.
 - Per-UID Wi-Fi/mobile byte totals every minute when Usage Access is granted.
 - Foreground app UID transitions and the UID active during each probe, when Usage Access is granted.
 - Separate network sessions for Wi-Fi and cellular. If Android reports multiple underlying VPN transports, they are labelled multiple instead of blended into one physical network.
