@@ -79,6 +79,7 @@ class NetworkSampler(
             }
 
             foregroundApps.poll()?.let { log.append(it) }
+            val foregroundUid = foregroundApps.currentUid()
 
             if (elapsed >= nextTcpDnsAt) {
                 nextTcpDnsAt = elapsed + TCP_DNS_INTERVAL_MS
@@ -99,6 +100,7 @@ class NetworkSampler(
                                 .put("session_id", probeSession?.sessionId ?: JSONObject.NULL)
                                 .put("transport", probeSession?.transport ?: "unknown")
                                 .put("vpn_active", probeSession?.vpnActive ?: false)
+                                .put("foreground_uid", foregroundUid ?: JSONObject.NULL)
                                 .put("tcp_cloudflare_443_ms", cf ?: JSONObject.NULL)
                                 .put("tcp_google_dns_53_ms", googleDns ?: JSONObject.NULL)
                                 .put("tcp_google_443_ms", googleHttps ?: JSONObject.NULL)
@@ -132,6 +134,7 @@ class NetworkSampler(
                                 .put("session_id", probeSession?.sessionId ?: JSONObject.NULL)
                                 .put("transport", probeSession?.transport ?: "unknown")
                                 .put("vpn_active", probeSession?.vpnActive ?: false)
+                                .put("foreground_uid", foregroundUid ?: JSONObject.NULL)
                                 .put("tls_cloudflare_tcp_connect_ms", tls?.connectMs ?: JSONObject.NULL)
                                 .put("tls_cloudflare_handshake_ms", tls?.handshakeMs ?: JSONObject.NULL)
                                 .put("tls_cloudflare_error", tls?.error ?: JSONObject.NULL)
@@ -164,6 +167,7 @@ class NetworkSampler(
                                 .put("session_id", probeSession?.sessionId ?: JSONObject.NULL)
                                 .put("transport", probeSession?.transport ?: "unknown")
                                 .put("vpn_active", probeSession?.vpnActive ?: false)
+                                .put("foreground_uid", foregroundUid ?: JSONObject.NULL)
                                 .put("bytes_received", result?.bytes ?: JSONObject.NULL)
                                 .put("duration_ms", result?.durationMs ?: JSONObject.NULL)
                                 .put("download_kbps", result?.kbps ?: JSONObject.NULL)
