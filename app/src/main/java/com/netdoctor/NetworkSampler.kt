@@ -38,6 +38,11 @@ class NetworkSampler(
         var nextTcpDnsAt = started
         var nextTlsHttpsAt = started + 30_000L
         var nextThroughputAt = started + THROUGHPUT_INTERVAL_MS
+        var nextBurstAt = started
+        var burstUntil = started + TRANSITION_BURST_DURATION_MS
+        var lastVpnState: Boolean? = null
+        var lastSessionId: String? = null
+        var transitionReason = "initial_baseline"
         var nextEnvironmentAt = started
 
         while (SystemClock.elapsedRealtime() - started < durationMillis) {
@@ -46,6 +51,36 @@ class NetworkSampler(
             val active = connectivity.activeNetwork
             val caps = active?.let { connectivity.getNetworkCapabilities(it) }
             val vpn = caps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+            val sessionId = session?.sessionId
+            if (lastVpnState != null && lastVpnState != vpn) {
+                burstUntil = elapsed + TRANSITION_BURST_DURATION_MS
+                nextBurstAt = elapsed
+                nextThroughputAt = elapsed + THROUGHPUT_INTERVAL_MS
+                transitionReason = "vpn_state_changed"
+                log.append(JSONObject()
+                    .put("record_type", "measurement_burst_started")
+                    .put("timestamp_epoch_ms", System.currentTimeMillis())
+                    .put("elapsed_realtime_ms", elapsed)
+                    .put("reason", transitionReason)
+                    .put("vpn_active", vpn)
+                    .put("transport", session?.transport ?: "unknown")
+                    .put("session_id", sessionId ?: JSONObject.NULL))
+            } else if (lastSessionId != null && lastSessionId != sessionId) {
+                burstUntil = elapsed + TRANSITION_BURST_DURATION_MS
+                nextBurstAt = elapsed
+                nextThroughputAt = elapsed + THROUGHPUT_INTERVAL_MS
+                transitionReason = "physical_network_session_changed"
+                log.append(JSONObject()
+                    .put("record_type", "measurement_burst_started")
+                    .put("timestamp_epoch_ms", System.currentTimeMillis())
+                    .put("elapsed_realtime_ms", elapsed)
+                    .put("reason", transitionReason)
+                    .put("vpn_active", vpn)
+                    .put("transport", session?.transport ?: "unknown")
+                    .put("session_id", sessionId ?: JSONObject.NULL))
+            }
+            lastVpnState = vpn
+            lastSessionId = sessionId
 
             log.append(JSONObject()
                 .put("record_type", "sample")
@@ -158,13 +193,19 @@ class NetworkSampler(
                 }
             }
 
-            if (elapsed >= nextThroughputAt) {
-                nextThroughputAt = elapsed + THROUGHPUT_INTERVAL_MS
+            val burstActive = elapsed < burstUntil && elapsed >= nextBurstAt
+            val periodicThroughputDue = elapsed >= nextThroughputAt
+            if (burstActive || periodicThroughputDue) {
+                val probeMode = if (burstActive) "transition_burst" else "periodic"
+                val trigger = transitionReason
+                val elapsedSinceTrigger = if (burstActive) elapsed - (burstUntil - TRANSITION_BURST_DURATION_MS) else JSONObject.NULL
+                if (burstActive) nextBurstAt = elapsed + TRANSITION_BURST_INTERVAL_MS
+                else nextThroughputAt = elapsed + THROUGHPUT_INTERVAL_MS
                 if (throughputRunning.compareAndSet(false, true)) {
                     val probeSession = session
                     launch(Dispatchers.IO) {
                         try {
-                            val result = throughputProbe()
+                            val result = throughputProbe(MAX_THROUGHPUT_BYTES)
                             log.append(JSONObject()
                                 .put("record_type", "throughput_probe")
                                 .put("timestamp_epoch_ms", System.currentTimeMillis())
@@ -172,6 +213,9 @@ class NetworkSampler(
                                 .put("transport", probeSession?.transport ?: "unknown")
                                 .put("vpn_active", probeSession?.vpnActive ?: false)
                                 .put("foreground_uid", foregroundUid ?: JSONObject.NULL)
+                                .put("probe_mode", probeMode)
+                                .put("trigger_reason", trigger)
+                                .put("elapsed_since_trigger_ms", elapsedSinceTrigger)
                                 .put("bytes_received", result?.bytes ?: JSONObject.NULL)
                                 .put("duration_ms", result?.durationMs ?: JSONObject.NULL)
                                 .put("download_kbps", result?.kbps ?: JSONObject.NULL)
@@ -272,9 +316,9 @@ class NetworkSampler(
 
     private data class ThroughputResult(val bytes: Long, val durationMs: Long, val kbps: Double)
 
-    private fun throughputProbe(): ThroughputResult? {
+    private fun throughputProbe(maxBytes: Long): ThroughputResult? {
         val connection = try {
-            (URL(THROUGHPUT_URL).openConnection() as HttpsURLConnection).apply {
+            (URL("https://speed.cloudflare.com/__down?bytes=$maxBytes").openConnection() as HttpsURLConnection).apply {
                 connectTimeout = 5000
                 readTimeout = 8000
                 requestMethod = "GET"
@@ -287,8 +331,8 @@ class NetworkSampler(
             var total = 0L
             val buffer = ByteArray(8192)
             connection.inputStream.use { input ->
-                while (total < MAX_THROUGHPUT_BYTES) {
-                    val remaining = (MAX_THROUGHPUT_BYTES - total).coerceAtMost(buffer.size.toLong()).toInt()
+                while (total < maxBytes) {
+                    val remaining = (maxBytes - total).coerceAtMost(buffer.size.toLong()).toInt()
                     val count = input.read(buffer, 0, remaining)
                     if (count < 0) break
                     total += count
@@ -308,7 +352,8 @@ class NetworkSampler(
         private const val TLS_HTTPS_INTERVAL_MS = 30_000L
         private const val ENVIRONMENT_INTERVAL_MS = 30_000L
         private const val THROUGHPUT_INTERVAL_MS = 5 * 60_000L
+        private const val TRANSITION_BURST_DURATION_MS = 70_000L
+        private const val TRANSITION_BURST_INTERVAL_MS = 10_000L
         private const val MAX_THROUGHPUT_BYTES = 256L * 1024L
-        private const val THROUGHPUT_URL = "https://speed.cloudflare.com/__down?bytes=262144"
     }
 }
