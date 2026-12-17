@@ -197,7 +197,7 @@ class NetworkSampler(
             val periodicThroughputDue = elapsed >= nextThroughputAt
             if (burstActive || periodicThroughputDue) {
                 val probeMode = if (burstActive) "transition_burst" else "periodic"
-                val trigger = transitionReason
+                val trigger = if (burstActive) transitionReason else "periodic_interval"
                 val elapsedSinceTrigger = if (burstActive) elapsed - (burstUntil - TRANSITION_BURST_DURATION_MS) else JSONObject.NULL
                 if (burstActive) nextBurstAt = elapsed + TRANSITION_BURST_INTERVAL_MS
                 else nextThroughputAt = elapsed + THROUGHPUT_INTERVAL_MS
