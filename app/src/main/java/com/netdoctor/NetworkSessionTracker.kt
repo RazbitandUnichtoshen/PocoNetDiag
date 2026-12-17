@@ -77,12 +77,24 @@ class NetworkSessionTracker(context: Context, private val onEvent: (JSONObject) 
     private fun reconcile(reason: String) {
         val defaultCaps = defaultNetwork?.let { observed[it] ?: manager.getNetworkCapabilities(it) }
         val vpn = defaultCaps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
-        val physical = observed.entries.firstOrNull { (_, caps) ->
-            !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) &&
-                (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
-                 caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) ||
-                 caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET))
-        }?.value
+        val defaultIsPhysical = defaultCaps != null &&
+            !defaultCaps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+        val physical = if (defaultIsPhysical) {
+            defaultCaps
+        } else {
+            observed.values
+                .filter { caps ->
+                    !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) &&
+                        (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+                         caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) ||
+                         caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET))
+                }
+                .maxByOrNull { caps ->
+                    (if (caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) 100 else 0) +
+                    (if (caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) 10 else 0) +
+                    (if (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) 1 else 0)
+                }
+        }
 
         val transport = when {
             physical?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true -> "wifi"
