@@ -41,7 +41,10 @@ class NetworkSessionTracker(context: Context, private val onEvent: (JSONObject) 
         }
         override fun onLost(network: Network) = synchronized(lock) {
             if (defaultNetwork == network) defaultNetwork = null
-            observed.remove(network); reconcile("default_network_lost")
+            // A default-network callback can lose a network that is still available
+            // to the all-networks callback. Keep it when Android still reports it.
+            if (manager.getNetworkCapabilities(network) == null) observed.remove(network)
+            reconcile("default_network_lost")
         }
     }
 
@@ -79,30 +82,29 @@ class NetworkSessionTracker(context: Context, private val onEvent: (JSONObject) 
         val vpn = defaultCaps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
         val defaultIsPhysical = defaultCaps != null &&
             !defaultCaps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
-        val physical = if (defaultIsPhysical) {
-            defaultCaps
-        } else {
-            observed.values
-                .filter { caps ->
-                    !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) &&
-                        (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
-                         caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) ||
-                         caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET))
-                }
-                .maxByOrNull { caps ->
-                    (if (caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) 100 else 0) +
-                    (if (caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) 10 else 0) +
-                    (if (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) 1 else 0)
-                }
+
+        val physicalCandidates = observed.values.filter { caps ->
+            !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) &&
+                (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+                 caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) ||
+                 caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET))
+        }
+        // When VPN is the default route, Android does not reliably expose which
+        // physical network carries it. Infer only if exactly one physical network
+        // is visible; never pick Wi-Fi over cellular just because of a score.
+        val physical = when {
+            defaultIsPhysical -> defaultCaps
+            vpn -> physicalCandidates.singleOrNull()
+            else -> null
         }
 
         val transport = when {
+            vpn && physical == null -> "vpn_underlying_unknown"
             physical?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true -> "wifi"
             physical?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true -> "cellular"
             physical?.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) == true -> "ethernet"
             defaultCaps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true -> "wifi"
             defaultCaps?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true -> "cellular"
-            vpn -> "vpn_underlying_unknown"
             else -> "unknown"
         }
 
