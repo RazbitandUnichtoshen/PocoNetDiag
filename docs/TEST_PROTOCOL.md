@@ -5,10 +5,12 @@ Determine whether VPN degradation is associated with mobile-network conditions, 
 
 ## Sampling plan
 - Focused test: lightweight JSONL records once per second, with monotonic and wall-clock timestamps.
-- Focused reachability probes: TCP connect to two fixed endpoints and DNS resolution every 10 seconds. TLS, HTTPS status and throughput probes are planned but not yet implemented.
+- Focused reachability probes: TCP connect to two fixed endpoints and DNS resolution every 10 seconds; TLS handshake and HTTPS GET/status every 30 seconds.
+- Probe jobs run asynchronously so their delays do not block the one-second sample loop.
 - Daily background mode: immediate WorkManager snapshot followed by best-effort snapshots approximately every 15 minutes. Android may delay jobs; brief transitions between snapshots can be missed.
 - Daily snapshots include current transport/VPN state, a TCP connect result and day-to-date per-UID counters if Usage Access is granted.
-- Optional per-UID app traffic in focused tests: query a rolling 15-minute range once per minute. Android's internal accounting buckets may be much coarser, so values are approximate and not exact minute deltas.
+- Optional per-UID app traffic query: once per minute over a rolling 15-minute range. Android's internal accounting buckets may be much coarser, so values are approximate and not exact minute deltas.
+- Throughput probes are not implemented yet; no high-volume speed tests are performed.
 
 ## Session durations
 Offer 10, 30 and 60 minute focused sessions. Default to 10 minutes and a conservative data budget. The user must explicitly start and stop each session. Daily coarse observation is a separate user-controlled WorkManager schedule.
