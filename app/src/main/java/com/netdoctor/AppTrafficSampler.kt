@@ -7,25 +7,20 @@ import android.content.Context
 import android.net.NetworkTemplate
 import android.os.Build
 import android.os.Process
-import androidx.annotation.RequiresApi
 
 /**
- * Reads Android's aggregate per-UID byte counters. Usage Access is a user-controlled
- * special access; no package names or traffic destinations are written to the log.
+ * Reads Android aggregate per-UID byte counters after the user grants Usage Access.
+ * Package names and traffic destinations are deliberately not collected.
  *
- * The queried interval is a rolling 15-minute window because Android/OEM counters can
- * be delayed. These values are window totals, NOT per-minute deltas.
+ * Values describe a rolling 15-minute window, not per-minute deltas. Android/OEM
+ * network accounting may be delayed or incomplete; callers must preserve that caveat.
  */
 class AppTrafficSampler(context: Context) {
     private val appContext = context.applicationContext
     private val statsManager =
         appContext.getSystemService(Context.NETWORK_STATS_SERVICE) as NetworkStatsManager
 
-    data class UidTraffic(
-        val uid: Int,
-        val rxBytes: Long,
-        val txBytes: Long
-    )
+    data class UidTraffic(val uid: Int, val rxBytes: Long, val txBytes: Long)
 
     data class Result(
         val available: Boolean,
@@ -59,17 +54,20 @@ class AppTrafficSampler(context: Context) {
             return Result(false, "usage_access_not_granted", start, nowMs)
         }
         return try {
-            val wifi = queryTemplate(NetworkTemplate.Builder(NetworkTemplate.MATCH_WIFI).build(), start, nowMs)
-            val mobile = queryTemplate(NetworkTemplate.Builder(NetworkTemplate.MATCH_MOBILE).build(), start, nowMs)
-            Result(true, null, start, nowMs, wifi, mobile)
-        } catch (e: SecurityException) {
+            val wifiTemplate = NetworkTemplate.Builder(NetworkTemplate.MATCH_WIFI).build()
+            val mobileTemplate = NetworkTemplate.Builder(NetworkTemplate.MATCH_MOBILE).build()
+            Result(
+                true, null, start, nowMs,
+                queryTemplate(wifiTemplate, start, nowMs),
+                queryTemplate(mobileTemplate, start, nowMs)
+            )
+        } catch (_: SecurityException) {
             Result(false, "permission_denied", start, nowMs)
         } catch (e: Exception) {
             Result(false, "stats_unavailable_${e.javaClass.simpleName}", start, nowMs)
         }
     }
 
-    @RequiresApi(Build.VERSION_CODES.Q)
     private fun queryTemplate(
         template: NetworkTemplate,
         startMs: Long,
