@@ -18,7 +18,7 @@ The service uses START_STICKY and a saved wall-clock deadline, so ordinary proce
 - TCP connect checks to multiple independent IP endpoints and system DNS timings every 10 seconds.
 - TLS TCP-connect/handshake and HTTPS response/status checks every 30 seconds.
 - Network validation, captive portal, estimated first-hop bandwidth and reported signal strength every 30 seconds, when Android exposes them.
-- Bounded 256 KiB HTTPS download every five minutes (about 3 MiB/hour), plus a 70-second burst at 10-second intervals after VPN or physical-network transitions to catch the reported first-30-second speed decay. Each transition burst can add up to about 1.75 MiB.
+- Bounded 256 KiB HTTPS download every five minutes (about 3 MiB/hour), alternating between independent Cloudflare and httpbin endpoints. This keeps transfer volume unchanged while showing whether a stall follows one provider or both. A 70-second burst at 10-second intervals after VPN or physical-network transitions can add up to about 1.75 MiB.
 - Per-UID Wi-Fi/mobile byte totals every minute when Usage Access is granted.
 - Foreground app UID transitions and the UID active during each probe, when Usage Access is granted.
 - Separate network sessions for Wi-Fi and cellular. If Android reports multiple underlying VPN transports, they are labelled multiple instead of blended into one physical network.
@@ -27,7 +27,7 @@ The service uses START_STICKY and a saved wall-clock deadline, so ordinary proce
 
 - The throughput probe records HTTP status, content length, partial bytes, read timeout and early EOF. It flags repeated stalls at exactly 16,384 bytes as a diagnostic signature, not proof of DPI.
 - System DNS timings use Android's resolver and may benefit from OS caching; they are not guaranteed uncached wire-level DNS measurements.
-- The 16 KiB signature is currently checked against one Cloudflare download endpoint only. Compare VPN ON/OFF, Wi-Fi/mobile and an independent endpoint before attributing it to the operator or filtering.
+- Transfer tests alternate between independent Cloudflare and httpbin download endpoints; the report tracks 16 KiB stalls separately per endpoint. Compare VPN ON/OFF and Wi-Fi/mobile before attributing a repeated pattern to the operator or filtering.
 A local JSON summary groups probes by transport and VPN state, calculates success/failure rates, median and p95 timings, and throughput medians. It also groups measurements by foreground app UID. With at least three throughput samples tagged to one foreground UID and five comparison samples for the same transport/VPN state, it can flag a weak app-activity correlation. This is not proof that the app caused the slowdown. Heuristics also flag possible DNS, TCP, TLS, HTTPS and VPN-path failure layers.
 
 These are hypotheses, not proof of censorship or deliberate app interference. Strong conclusions require repeated VPN OFF → ON → OFF comparisons on the same transport, then separate repeats on Wi-Fi and cellular.
