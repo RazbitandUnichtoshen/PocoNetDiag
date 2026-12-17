@@ -24,7 +24,7 @@ Every sample belongs to a distinct network session. Never merge Wi-Fi and cellul
 - When VPN is the default route and Android exposes multiple possible physical networks without identifying the VPN's underlying route, label the transport vpn_underlying_unknown. Do not guess based on Wi-Fi preference or validation score.
 - Daily WorkManager snapshots compare the last observed transport/VPN state and record a transition when it differs. The transition time is only bounded by the previous and current snapshot; brief switches between snapshots can be missed.
 - Preserve the previous session's final counters and summary. Never calculate a single speed/latency average across different transports.
-- The daily report shows separate totals and charts for Wi-Fi, mobile data, and VPN state, plus a chronological transition timeline.
+- The current report shows separate metric groups by transport and VPN state, plus foreground-UID groups and candidate hypotheses. Charts and a full chronological transition timeline are not implemented yet.
 - App traffic counters are attributed to the transport type Android reports. If Android cannot reliably split per-app bytes by transport, label them unavailable instead of guessing.
 
 ### C. Reachability pipeline
@@ -81,11 +81,13 @@ Observe per-UID byte totals and compare the rolling system-reported window on Wi
 
 ### Controlled app impact
 A/B/A/B phases within one network session:
-- A1: idle baseline, 5 minutes.
-- B1: user opens one selected app and uses it, 5 minutes.
-- A2: app closed/background, 5 minutes.
-- B2: repeat selected app activity, 5 minutes.
-- Optional A3: idle recovery, 5 minutes.
+- A1: idle baseline, at least 15 minutes.
+- B1: user opens one selected app and uses it, at least 15 minutes.
+- A2: app closed/background, at least 15 minutes.
+- B2: repeat selected app activity, at least 15 minutes.
+- Optional A3: idle recovery, at least 15 minutes.
+
+The report's weak foreground-app correlation heuristic requires at least three throughput samples tagged to the UID and five comparison samples for the same transport/VPN state. Since the regular throughput probe runs every five minutes, shorter phases may not supply enough observations.
 If the transport changes during the experiment, stop the comparison and mark it interrupted; resume as a new experiment on the new transport.
 
 ### VPN comparison
@@ -112,7 +114,7 @@ An app is only a candidate influence if:
 Even then, report "correlated with app activity", not "app deliberately blocks VPN". Selective VPN interference needs a repeatable signature beyond ordinary bandwidth consumption; ordinary Android APIs cannot prove intent.
 
 ## Data export
-- Local JSONL samples plus compact summary JSON and CSV.
+- Local JSONL samples plus compact summary JSON. CSV export is not implemented.
 - Include one record per network session and a separate transition event stream.
 - Manual upload only, after preview and confirmation.
 - Refuse raw-log upload to public repositories.
