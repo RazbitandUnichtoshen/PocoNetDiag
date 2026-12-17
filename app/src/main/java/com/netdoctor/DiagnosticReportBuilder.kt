@@ -201,6 +201,32 @@ object DiagnosticReportBuilder {
                 }
             }
         }
+        // Flag only strong foreground correlations with enough observations. This is
+        // deliberately a candidate, not attribution: the app may simply be foreground
+        // while the actual bottleneck is elsewhere.
+        for ((appKey, appMetrics) in appGroups) {
+            val parts = appKey.split("|")
+            val uid = parts.firstOrNull()?.removePrefix("uid=")?.toIntOrNull() ?: continue
+            val transport = parts.getOrNull(1) ?: continue
+            val vpnPart = parts.getOrNull(2) ?: continue
+            val vpnState = vpnPart.removePrefix("vpn=").toBooleanStrictOrNull() ?: continue
+            val appSpeed = appMetrics["download_kbps"]
+            val baselineSpeed = groups[GroupKey(transport, vpnState)]?.get("download_kbps")
+            val appTcp = appMetrics["tcp_cloudflare_443_ms"]
+            val baselineTcp = groups[GroupKey(transport, vpnState)]?.get("tcp_cloudflare_443_ms")
+            if (appSpeed != null && baselineSpeed != null &&
+                appSpeed.successes >= 3 && baselineSpeed.successes >= 5 &&
+                appSpeed.median() != null && baselineSpeed.median() != null) {
+                val ratio = appSpeed.median()!! / baselineSpeed.median()!!.coerceAtLeast(1.0)
+                val appTcpFailures = appTcp?.failureRate() ?: 0.0
+                val baselineTcpFailures = baselineTcp?.failureRate() ?: 0.0
+                if (ratio < 0.5 || appTcpFailures - baselineTcpFailures > 0.30) {
+                    addHypothesis("foreground_app_correlation", "weak",
+                        "Во время активности UID=$uid на ${transport} (VPN=$vpnState) показатели заметно хуже общей медианы той же сети и VPN (скорость приложения/общая=${String.format(Locale.US, "%.2f", ratio)}, разница TCP-ошибок=${String.format(Locale.US, "%.0f", (appTcpFailures - baselineTcpFailures) * 100)} п.п.). Это только временная корреляция; нужны повторные чередования «приложение закрыто/активно» при неизменной сети.")
+                }
+            }
+        }
+
         for (vpnState in listOf(false, true)) {
             val mobile = groups[GroupKey("cellular", vpnState)]?.get("download_kbps")
             val wifi = groups[GroupKey("wifi", vpnState)]?.get("download_kbps")
