@@ -24,12 +24,14 @@ One button starts a detailed foreground session capped at 5h30 plus a parallel b
 6. Note signal level and cellular technology. Do not compare runs across a network handover without flagging it.
 
 ## App-impact experiment
-For each user-selected app, perform:
-1. Baseline idle for 5 minutes with VPN ON.
-2. Launch and use only that app for 5 minutes.
-3. Leave it in background for 5 minutes.
-4. Force-stop it only if the user chooses to do so; observe 5 more minutes.
+For each user-selected app, perform (keep the same transport and VPN state throughout):
+1. Baseline idle for at least 15 minutes with VPN ON.
+2. Launch and use only that app for at least 15 minutes.
+3. Leave it in background for at least 15 minutes.
+4. Force-stop it only if the user chooses to do so; observe at least 15 more minutes.
 5. Repeat the baseline and app phases in reverse order where practical.
+
+Reason: the normal throughput probe runs every five minutes. Shorter phases may contain too few samples to compare app-active and baseline periods. The report requires at least three throughput samples tagged to a foreground UID and five same-network/VPN comparison samples before showing a weak app-correlation candidate.
 
 Current implementation records foreground-app UID transitions and tags each probe with the foreground UID when Usage Access is granted. It also reports approximate per-UID bytes by Wi-Fi/mobile. This is timing correlation, not proof of which process caused a network effect.
 
