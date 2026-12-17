@@ -4,12 +4,22 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.SystemClock
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
 import org.json.JSONObject
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.net.URL
+import java.util.concurrent.atomic.AtomicBoolean
+import javax.net.ssl.HttpsURLConnection
+import javax.net.ssl.SNIHostName
+import javax.net.ssl.SSLSocket
+import javax.net.ssl.SSLSocketFactory
 
 class NetworkSampler(
     context: Context,
@@ -17,42 +27,109 @@ class NetworkSampler(
     private val log: DiagnosticLog
 ) {
     private val connectivity = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+    private val tcpDnsRunning = AtomicBoolean(false)
+    private val tlsHttpsRunning = AtomicBoolean(false)
 
-    suspend fun run(durationMillis: Long, onSample: (String) -> Unit) {
+    @Volatile
+    private var lastProbeSummary = "Проверки ещё не завершены"
+
+    suspend fun run(durationMillis: Long, onSample: (String) -> Unit) = coroutineScope {
         val started = SystemClock.elapsedRealtime()
-        var nextProbeAt = started
+        var nextTcpDnsAt = started
+        var nextTlsHttpsAt = started + 30_000L
+
         while (SystemClock.elapsedRealtime() - started < durationMillis) {
             val elapsed = SystemClock.elapsedRealtime()
             val session = tracker.snapshot()
             val active = connectivity.activeNetwork
             val caps = active?.let { connectivity.getNetworkCapabilities(it) }
             val vpn = caps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
-            val record = JSONObject()
+
+            log.append(JSONObject()
                 .put("record_type", "sample")
                 .put("timestamp_epoch_ms", System.currentTimeMillis())
                 .put("elapsed_realtime_ms", elapsed)
                 .put("session_id", session?.sessionId ?: JSONObject.NULL)
                 .put("transport", session?.transport ?: "unknown")
-                .put("vpn_active", vpn)
+                .put("vpn_active", vpn))
 
-            if (elapsed >= nextProbeAt) {
-                val probes = withContext(Dispatchers.IO) {
-                    listOf(
-                        tcpProbe("1.1.1.1", 443, 1800),
-                        tcpProbe("8.8.8.8", 53, 1800),
-                        dnsProbe("example.com")
-                    )
+            if (elapsed >= nextTcpDnsAt) {
+                nextTcpDnsAt = elapsed + TCP_DNS_INTERVAL_MS
+                if (tcpDnsRunning.compareAndSet(false, true)) {
+                    val probeSession = session
+                    launch(Dispatchers.IO) {
+                        try {
+                            val probeStarted = System.currentTimeMillis()
+                            val cf = tcpProbe("1.1.1.1", 443, 1800)
+                            val googleDns = tcpProbe("8.8.8.8", 53, 1800)
+                            val dns = dnsProbe("example.com")
+                            val result = JSONObject()
+                                .put("record_type", "tcp_dns_probe")
+                                .put("timestamp_epoch_ms", System.currentTimeMillis())
+                                .put("probe_started_epoch_ms", probeStarted)
+                                .put("session_id", probeSession?.sessionId ?: JSONObject.NULL)
+                                .put("transport", probeSession?.transport ?: "unknown")
+                                .put("tcp_cloudflare_443_ms", cf ?: JSONObject.NULL)
+                                .put("tcp_google_dns_53_ms", googleDns ?: JSONObject.NULL)
+                                .put("dns_example_ms", dns ?: JSONObject.NULL)
+                            log.append(result)
+                            lastProbeSummary = "CF443=${cf ?: "—"} ms · DNS53=${googleDns ?: "—"} ms · DNS=${dns ?: "—"} ms"
+                        } catch (e: Exception) {
+                            log.append(JSONObject()
+                                .put("record_type", "probe_error")
+                                .put("timestamp_epoch_ms", System.currentTimeMillis())
+                                .put("probe", "tcp_dns")
+                                .put("error", e.javaClass.simpleName))
+                        } finally {
+                            tcpDnsRunning.set(false)
+                        }
+                    }
+                } else {
+                    log.append(JSONObject()
+                        .put("record_type", "probe_skipped")
+                        .put("timestamp_epoch_ms", System.currentTimeMillis())
+                        .put("probe", "tcp_dns")
+                        .put("reason", "previous_probe_still_running"))
                 }
-                record.put("tcp_cloudflare_443_ms", probes[0] ?: JSONObject.NULL)
-                record.put("tcp_google_dns_53_ms", probes[1] ?: JSONObject.NULL)
-                record.put("dns_example_ms", probes[2] ?: JSONObject.NULL)
-                nextProbeAt = elapsed + 10_000L
             }
-            log.append(record)
-            val first = record.opt("tcp_cloudflare_443_ms").let { if (it == JSONObject.NULL) "—" else it.toString() }
-            val second = record.opt("tcp_google_dns_53_ms").let { if (it == JSONObject.NULL) "—" else it.toString() }
-            val dns = record.opt("dns_example_ms").let { if (it == JSONObject.NULL) "—" else it.toString() }
-            onSample("[${session?.transport ?: "нет сети"}] VPN=${if (vpn) "вкл" else "выкл"} · CF443=${first} ms · DNS53=${second} ms · resolve=${dns} ms")
+
+            if (elapsed >= nextTlsHttpsAt) {
+                nextTlsHttpsAt = elapsed + TLS_HTTPS_INTERVAL_MS
+                if (tlsHttpsRunning.compareAndSet(false, true)) {
+                    val probeSession = session
+                    launch(Dispatchers.IO) {
+                        try {
+                            val tls = tlsHandshakeProbe("www.cloudflare.com", 443, 2500)
+                            val https = httpsProbe("https://www.google.com/generate_204", 3000)
+                            log.append(JSONObject()
+                                .put("record_type", "tls_https_probe")
+                                .put("timestamp_epoch_ms", System.currentTimeMillis())
+                                .put("session_id", probeSession?.sessionId ?: JSONObject.NULL)
+                                .put("transport", probeSession?.transport ?: "unknown")
+                                .put("tls_cloudflare_ms", tls ?: JSONObject.NULL)
+                                .put("https_google_204_ms", https?.first ?: JSONObject.NULL)
+                                .put("https_google_status", https?.second ?: JSONObject.NULL))
+                            lastProbeSummary += " · TLS=${tls ?: "—"} ms · HTTPS=${https?.second ?: "—"}"
+                        } catch (e: Exception) {
+                            log.append(JSONObject()
+                                .put("record_type", "probe_error")
+                                .put("timestamp_epoch_ms", System.currentTimeMillis())
+                                .put("probe", "tls_https")
+                                .put("error", e.javaClass.simpleName))
+                        } finally {
+                            tlsHttpsRunning.set(false)
+                        }
+                    }
+                } else {
+                    log.append(JSONObject()
+                        .put("record_type", "probe_skipped")
+                        .put("timestamp_epoch_ms", System.currentTimeMillis())
+                        .put("probe", "tls_https")
+                        .put("reason", "previous_probe_still_running"))
+                }
+            }
+
+            onSample("[${session?.transport ?: "нет сети"}] VPN=${if (vpn) "вкл" else "выкл"} · $lastProbeSummary")
             delay(1000)
         }
     }
@@ -60,7 +137,7 @@ class NetworkSampler(
     private fun dnsProbe(host: String): Long? {
         val started = SystemClock.elapsedRealtime()
         return try {
-            withContext(Dispatchers.IO) { java.net.InetAddress.getAllByName(host) }
+            java.net.InetAddress.getAllByName(host)
             SystemClock.elapsedRealtime() - started
         } catch (_: Exception) {
             null
@@ -75,5 +152,54 @@ class NetworkSampler(
         } catch (_: Exception) {
             null
         }
+    }
+
+    private fun tlsHandshakeProbe(host: String, port: Int, timeoutMs: Int): Long? {
+        val started = SystemClock.elapsedRealtime()
+        return try {
+            val factory = SSLSocketFactory.getDefault() as SSLSocketFactory
+            (factory.createSocket() as SSLSocket).use { socket ->
+                socket.connect(InetSocketAddress(host, port), timeoutMs)
+                socket.soTimeout = timeoutMs
+                val parameters = socket.sslParameters
+                parameters.serverNames = listOf(SNIHostName(host))
+                parameters.endpointIdentificationAlgorithm = "HTTPS"
+                socket.sslParameters = parameters
+                socket.startHandshake()
+            }
+            SystemClock.elapsedRealtime() - started
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun httpsProbe(url: String, timeoutMs: Int): Pair<Long, Int>? {
+        val started = SystemClock.elapsedRealtime()
+        val connection = try {
+            (URL(url).openConnection() as HttpsURLConnection).apply {
+                connectTimeout = timeoutMs
+                readTimeout = timeoutMs
+                requestMethod = "GET"
+                instanceFollowRedirects = false
+                useCaches = false
+            }
+        } catch (_: Exception) {
+            return null
+        }
+        return try {
+            val status = connection.responseCode
+            if (status in 200..299) connection.inputStream?.close()
+            else connection.errorStream?.close()
+            (SystemClock.elapsedRealtime() - started) to status
+        } catch (_: Exception) {
+            null
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    companion object {
+        private const val TCP_DNS_INTERVAL_MS = 10_000L
+        private const val TLS_HTTPS_INTERVAL_MS = 30_000L
     }
 }
