@@ -92,19 +92,30 @@ class NetworkSessionTracker(context: Context, private val onEvent: (JSONObject) 
         // When VPN is the default route, Android does not reliably expose which
         // physical network carries it. Infer only if exactly one physical network
         // is visible; never pick Wi-Fi over cellular just because of a score.
+        // Android can report the VPN and its physical bearer transport(s) together
+        // on the default NetworkCapabilities. Prefer that explicit information.
+        val transportsOnVpn = if (vpn && defaultCaps != null) {
+            listOf(
+                "wifi" to NetworkCapabilities.TRANSPORT_WIFI,
+                "cellular" to NetworkCapabilities.TRANSPORT_CELLULAR,
+                "ethernet" to NetworkCapabilities.TRANSPORT_ETHERNET
+            ).filter { defaultCaps.hasTransport(it.second) }.map { it.first }
+        } else emptyList()
+
         val physical = when {
             defaultIsPhysical -> defaultCaps
+            vpn && transportsOnVpn.size == 1 -> defaultCaps
+            vpn && transportsOnVpn.size > 1 -> null
             vpn -> physicalCandidates.singleOrNull()
             else -> null
         }
 
         val transport = when {
+            vpn && transportsOnVpn.size > 1 -> "vpn_underlying_multiple"
             vpn && physical == null -> "vpn_underlying_unknown"
             physical?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true -> "wifi"
             physical?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true -> "cellular"
             physical?.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) == true -> "ethernet"
-            defaultCaps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true -> "wifi"
-            defaultCaps?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true -> "cellular"
             else -> "unknown"
         }
 
