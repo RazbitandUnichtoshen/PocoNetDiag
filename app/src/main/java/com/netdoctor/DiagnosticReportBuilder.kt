@@ -140,10 +140,16 @@ object DiagnosticReportBuilder {
             val tcp = metrics["tcp_cloudflare_443_ms"]
             val dns = metrics["dns_example_ms"]
             val tls = metrics["tls_handshake_ms"]
-            val https = metrics["https_google_204_response_ms"]
+            val https = metrics["https_cloudflare_response_ms"]
             if (dns != null && tcp != null && dns.attempts >= 3 && tcp.successes >= 3 && dns.failureRate() >= 0.5) {
                 addHypothesis("dns_layer", "suggestive",
                     "На ${key.transport} (VPN=${key.vpn}) системный DNS часто не отвечает, хотя TCP до IP доступен. Проверить DNS-резолвер/маршрут DNS.")
+            }
+            val tcpGoogle = metrics["tcp_google_443_ms"]
+            if (tcp != null && tcpGoogle != null && tcp.attempts >= 3 && tcpGoogle.attempts >= 3 &&
+                tcp.failureRate() >= 0.5 && tcpGoogle.failureRate() >= 0.5) {
+                addHypothesis("ip_reachability", "suggestive",
+                    "На ${key.transport} (VPN=${key.vpn}) часто не устанавливается TCP до двух независимых IP-адресов на порту 443. Проверить базовый маршрут, мобильный bearer, VPN-путь и сетевые ограничения.")
             }
             if (tls != null && tcp != null && tls.attempts >= 3 && tls.failureRate() >= 0.5 && tcp.failureRate() < 0.25) {
                 addHypothesis("tls_layer", "suggestive",
@@ -172,6 +178,16 @@ object DiagnosticReportBuilder {
                     addHypothesis("vpn_path_candidate", "suggestive",
                         "На одном типе сети результаты при VPN заметно хуже без VPN (отношение медианной скорости=${String.format(Locale.US, "%.2f", ratio)}, разница TCP-ошибок=${String.format(Locale.US, "%.0f", (tcpOnFail - tcpOffFail) * 100)} п.п.). Это кандидат на VPN-путь/сервер/протокол, нужна повторная A/B/A проверка.")
                 }
+            }
+        }
+        for (vpnState in listOf(false, true)) {
+            val mobile = groups[GroupKey("cellular", vpnState)]?.get("download_kbps")
+            val wifi = groups[GroupKey("wifi", vpnState)]?.get("download_kbps")
+            if (mobile != null && wifi != null && mobile.successes >= 3 && wifi.successes >= 3 &&
+                mobile.median() != null && wifi.median() != null &&
+                mobile.median()!! < wifi.median()!! * 0.5) {
+                addHypothesis("mobile_bearer_candidate", "weak",
+                    "При VPN=$vpnState медианная скорость на мобильной сети менее половины Wi-Fi при одинаковом состоянии VPN. Возможен вклад радиоканала/оператора/маршрута мобильной сети; сравнение нужно повторить в одинаковых условиях.")
             }
         }
         if (hypotheses.length() == 0) addHypothesis("insufficient_evidence", "weak",
