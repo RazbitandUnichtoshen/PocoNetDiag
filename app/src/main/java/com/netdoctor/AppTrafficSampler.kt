@@ -4,7 +4,7 @@ import android.app.AppOpsManager
 import android.app.usage.NetworkStats
 import android.app.usage.NetworkStatsManager
 import android.content.Context
-import android.net.NetworkTemplate
+import android.net.ConnectivityManager
 import android.os.Build
 import android.os.Process
 
@@ -12,8 +12,8 @@ import android.os.Process
  * Reads Android aggregate per-UID byte counters after the user grants Usage Access.
  * Package names and traffic destinations are deliberately not collected.
  *
- * Values describe a rolling 15-minute window, not per-minute deltas. Android/OEM
- * network accounting may be delayed or incomplete; callers must preserve that caveat.
+ * The requested range is a rolling 15-minute window. Android stores usage in time
+ * buckets whose granularity may be much coarser, so values can lag or jump.
  */
 class AppTrafficSampler(context: Context) {
     private val appContext = context.applicationContext
@@ -54,12 +54,12 @@ class AppTrafficSampler(context: Context) {
             return Result(false, "usage_access_not_granted", start, nowMs)
         }
         return try {
-            val wifiTemplate = NetworkTemplate.Builder(NetworkTemplate.MATCH_WIFI).build()
-            val mobileTemplate = NetworkTemplate.Builder(NetworkTemplate.MATCH_MOBILE).build()
             Result(
                 true, null, start, nowMs,
-                queryTemplate(wifiTemplate, start, nowMs),
-                queryTemplate(mobileTemplate, start, nowMs)
+                queryNetworkType(ConnectivityManager.TYPE_WIFI, start, nowMs),
+                // On Android 10+, null subscriberId requests all mobile networks without
+                // requiring restricted subscriber identifiers.
+                queryNetworkType(ConnectivityManager.TYPE_MOBILE, start, nowMs)
             )
         } catch (_: SecurityException) {
             Result(false, "permission_denied", start, nowMs)
@@ -68,13 +68,14 @@ class AppTrafficSampler(context: Context) {
         }
     }
 
-    private fun queryTemplate(
-        template: NetworkTemplate,
+    private fun queryNetworkType(
+        networkType: Int,
         startMs: Long,
         endMs: Long
     ): List<UidTraffic> {
         val totals = LinkedHashMap<Int, Pair<Long, Long>>()
-        val stats = statsManager.querySummary(template, startMs, endMs)
+        val stats = statsManager.querySummary(networkType, null, startMs, endMs)
+            ?: throw IllegalStateException("stats_query_returned_null")
         try {
             val bucket = NetworkStats.Bucket()
             while (stats.hasNextBucket()) {
