@@ -28,5 +28,6 @@ class DiagnosticLog(context: Context) {
 
     companion object {
         private val GLOBAL_LOCK = Any()
+        fun <T> withWriteLock(action: () -> T): T = synchronized(GLOBAL_LOCK, action)
     }
 }
