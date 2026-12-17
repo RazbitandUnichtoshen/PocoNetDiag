@@ -1,0 +1,66 @@
+package com.netdoctor
+
+import android.app.usage.UsageEvents
+import android.app.usage.UsageStatsManager
+import android.content.Context
+import org.json.JSONObject
+
+/**
+ * Observes only foreground app transitions using Android Usage Access.
+ * Package names are resolved to UID locally and never written to diagnostic logs.
+ */
+class ForegroundAppSampler(context: Context) {
+    private val appContext = context.applicationContext
+    private val usage = appContext.getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
+    private var lastQueryMs = (System.currentTimeMillis() - INITIAL_LOOKBACK_MS).coerceAtLeast(0L)
+    private var foregroundUid: Int? = null
+
+    fun poll(): JSONObject? {
+        if (!AppTrafficSampler(appContext).hasUsageAccess()) return null
+        val now = System.currentTimeMillis()
+        if (now <= lastQueryMs) return null
+        return try {
+            val events = usage.queryEvents(lastQueryMs, now)
+            val event = UsageEvents.Event()
+            var changed = false
+            while (events.hasNextEvent()) {
+                events.getNextEvent(event)
+                val packageName = event.packageName ?: continue
+                val uid = try {
+                    appContext.packageManager.getPackageUid(packageName, 0)
+                } catch (_: Exception) {
+                    continue
+                }
+                when (event.eventType) {
+                    UsageEvents.Event.ACTIVITY_RESUMED -> {
+                        if (foregroundUid != uid) {
+                            foregroundUid = uid
+                            changed = true
+                        }
+                    }
+                    UsageEvents.Event.ACTIVITY_PAUSED,
+                    UsageEvents.Event.ACTIVITY_STOPPED -> {
+                        if (foregroundUid == uid) {
+                            foregroundUid = null
+                            changed = true
+                        }
+                    }
+                }
+            }
+            lastQueryMs = now
+            if (!changed) null else JSONObject()
+                .put("record_type", "foreground_app_transition")
+                .put("timestamp_epoch_ms", now)
+                .put("foreground_uid", foregroundUid ?: JSONObject.NULL)
+                .put("source", "android_usage_events")
+        } catch (_: SecurityException) {
+            null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    companion object {
+        private const val INITIAL_LOOKBACK_MS = 30_000L
+    }
+}
