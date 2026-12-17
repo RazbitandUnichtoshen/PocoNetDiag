@@ -22,6 +22,7 @@ Every sample belongs to a distinct network session. Never merge Wi-Fi and cellul
 - A transition from Wi-Fi to cellular closes the Wi-Fi session and opens a new cellular session.
 - A VPN connecting/disconnecting or changing underlying network is recorded as a separate path-change event inside the active transport session.
 - Wi-Fi reconnects, switching access points, cellular technology changes and network loss/recovery create transition markers; if Android supplies a new Network identity, start a new sub-session.
+- When VPN is the default route and Android exposes multiple possible physical networks without identifying the VPN's underlying route, label the transport vpn_underlying_unknown. Do not guess based on Wi-Fi preference or validation score.
 - Preserve the previous session's final counters and summary. Never calculate a single speed/latency average across different transports.
 - The daily report shows separate totals and charts for Wi-Fi, mobile data, and VPN state, plus a chronological transition timeline.
 - App traffic counters are attributed to the transport/template Android reports. If Android cannot reliably split per-app bytes by transport, label them "transport attribution unavailable" instead of guessing.
@@ -46,11 +47,10 @@ Use at least two independent endpoints, preferably one controlled by the project
 
 ### E. App traffic consumption
 - Offer optional Android Usage Access permission with a clear explanation.
-- Enumerate app labels/package names only after user opt-in; default view can be top consumers without exporting package names.
-- Use Android NetworkStatsManager where the device and OS permit per-UID counters. Record received/transmitted byte deltas per UID per interval, split by mobile/Wi-Fi templates where supported.
-- Include system apps and VPN app as separate categories when available.
+- Use Android NetworkStatsManager querySummary separately for Wi-Fi and mobile network types, with a null subscriber ID to avoid restricted subscriber identifiers.
+- Record per-UID RX/TX byte totals without package names by default. UID-to-app labels are not currently exported.
+- The current prototype queries a rolling 15-minute range once per minute. Android network statistics use time buckets that may be much coarser, so these values are approximate window totals, not precise per-minute deltas.
 - Mark unsupported, permission-denied and missing data explicitly. Do not fabricate per-app attribution from total mobile byte counters.
-- Compare app traffic deltas with total interface deltas and probe performance.
 - UsageStats foreground events are timing context only; they are not network-byte counters.
 - If the OEM/API blocks reliable per-UID data, show Android's own Data usage screen as the authoritative fallback and retain only phase markers.
 
@@ -67,9 +67,10 @@ Use at least two independent endpoints, preferably one controlled by the project
 - Offer 10 / 30 / 60 minute focused sessions as well.
 - Use a lightweight latency probe once per second, full DNS/TCP/TLS/HTTPS probe every 10 seconds, and a small throughput probe every 60 seconds with a strict daily/session data cap.
 - If Android kills the process, mark the gap; do not fabricate continuity.
+- Current foreground-service implementation is not an all-day recorder. On Android 15 with target SDK 35, dataSync foreground services have a six-hour aggregate limit per 24 hours; timeout handling must stop the service cleanly.
 
 ### App consumption survey
-Observe per-UID byte deltas for 10–15 minutes with no manual app launches. Show top transmitters, receivers and combined usage separately for Wi-Fi and mobile data. Include an explicit "system / Google Play services / VPN" group.
+Observe per-UID byte totals and compare the rolling system-reported window on Wi-Fi and mobile. The API's time buckets may be coarse; this is a consumption survey, not a second-by-second attribution timeline. Include system UIDs where Android reports them.
 
 ### Controlled app impact
 A/B/A/B phases within one network session:
@@ -88,7 +89,7 @@ VPN OFF → ON → OFF, 5–10 minutes per phase. Keep phone position and networ
 - A transition timeline showing cellular ↔ Wi-Fi, VPN connect/disconnect and network handovers.
 - Latency, DNS, TCP, TLS, HTTPS and throughput per session.
 - Timeout percentage and rolling median/p95 per session.
-- Per-app RX/TX deltas by interval and transport, with uncertainty flags.
+- Per-app RX/TX byte totals by transport, with API bucket-granularity and uncertainty flags.
 - Overlay app foreground/background phases on the matching network session only.
 - Cellular signal and Wi-Fi RSSI markers.
 - Confidence label: weak / suggestive / repeatable.
@@ -101,7 +102,7 @@ An app is only a candidate influence if:
 - performance recovers after the phase;
 - the result repeats with control phases and preferably another endpoint.
 
-Even then, report "correlated with app activity", not "app deliberately blocks VPN". To investigate intentional protocol filtering, the app would need to show selective, repeatable interference beyond merely consuming bandwidth; ordinary Android APIs cannot prove intent.
+Even then, report "correlated with app activity", not "app deliberately blocks VPN". Selective VPN interference needs a repeatable signature beyond ordinary bandwidth consumption; ordinary Android APIs cannot prove intent.
 
 ## Data export
 - Local JSONL samples plus compact summary JSON and CSV.
