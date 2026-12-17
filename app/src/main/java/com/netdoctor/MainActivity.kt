@@ -145,13 +145,15 @@ class MainActivity : Activity() {
     private fun refreshRunState() {
         val deadline = getSharedPreferences("netdoctor_diagnostic_state", MODE_PRIVATE)
             .getLong("active_until_epoch_ms", 0L)
-        val active = deadline > System.currentTimeMillis()
-        if (active) {
+        val detailedActive = deadline > System.currentTimeMillis()
+        val dailyActive = DailyObservationScheduler.isEnabled(this)
+        val active = detailedActive || dailyActive
+        if (detailedActive) {
             val remainingMinutes = ((deadline - System.currentTimeMillis()) / 60_000L).coerceAtLeast(0L)
             status.text = "Подробная диагностика активна · осталось около $remainingMinutes мин. Дневное наблюдение запланировано."
-        } else if (start.isEnabled.not()) {
-            status.text = "Подробный режим завершён или остановлен. Проверь, что дневное наблюдение остановлено отдельно."
-        } else if (status.text.isNullOrBlank()) {
+        } else if (dailyActive) {
+            status.text = "Подробный режим завершён. Дневные снимки продолжаются примерно раз в 15 минут."
+        } else {
             status.text = "Готов к полной диагностике."
         }
         start.isEnabled = !active
@@ -168,13 +170,13 @@ class MainActivity : Activity() {
         try {
             val report = org.json.JSONObject(raw)
             val hypotheses = report.optJSONArray("hypotheses") ?: JSONArray()
-            val output = StringBuilder("Проверок в отчёте: " + report.optInt("probe_records") + "\\n")
+            val output = StringBuilder("Проверок в отчёте: " + report.optInt("probe_records") + "\n")
             for (index in 0 until hypotheses.length()) {
                 val item = hypotheses.optJSONObject(index) ?: continue
-                output.append("• ").append(item.optString("finding")).append("\\n")
+                output.append("• ").append(item.optString("finding")).append("\n")
             }
             val groups = report.optJSONObject("groups") ?: org.json.JSONObject()
-            output.append("\\nПО СЕТЯМ И VPN:\\n")
+            output.append("\nПО СЕТЯМ И VPN:\n")
             val keys = groups.keys()
             while (keys.hasNext()) {
                 val key = keys.next()
@@ -186,7 +188,7 @@ class MainActivity : Activity() {
                 if (speed != null && !speed.isNull("median")) output.append(" · DL медиана ").append(String.format(java.util.Locale.US, "%.0f", speed.optDouble("median"))).append(" kbps")
                 if (tcp != null) output.append(" · TCP ошибки ").append(String.format(java.util.Locale.US, "%.0f%%", tcp.optDouble("failure_rate") * 100))
                 if (dns != null) output.append(" · DNS ошибки ").append(String.format(java.util.Locale.US, "%.0f%%", dns.optDouble("failure_rate") * 100))
-                output.append("\\n")
+                output.append("\n")
             }
             reportSummary.text = output.toString()
         } catch (_: Exception) {
