@@ -159,7 +159,7 @@ object DiagnosticReportBuilder {
                 if (decay < 0.60) {
                     val confidence = if (burstInitial.attempts >= 2 && burstLate.attempts >= 4) "suggestive" else "weak"
                     addHypothesis("vpn_transition_decay", confidence,
-                        "После переключения VPN скорость в первые 10 секунд выше, чем через 30–70 секунд (поздняя/ранняя медиана=${String.format(Locale.US, "%.2f", decay)}). Это повторяемый кандидат на деградацию VPN-пути; сравнить с контрольными OFF-переходами и другим сервером.")
+                        "После переключения VPN=${key.vpn} на ${key.transport} скорость в первые 10 секунд выше, чем через 30–70 секунд (поздняя/ранняя медиана=${String.format(Locale.US, "%.2f", decay)}). Это повторяемый кандидат на деградацию VPN-пути; сравнить с контрольными OFF-переходами и другим сервером.")
                 }
             }
             if (dns != null && tcp != null && dns.attempts >= 3 && tcp.successes >= 3 && dns.failureRate() >= 0.5) {
