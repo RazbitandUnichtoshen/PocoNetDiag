@@ -17,10 +17,12 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** User-started foreground session so Android is less likely to stop sampling in background. */
 class NetworkDiagnosticService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val appTrafficSampling = AtomicBoolean(false)
     private lateinit var tracker: NetworkSessionTracker
     private lateinit var log: DiagnosticLog
     private lateinit var appTrafficSampler: AppTrafficSampler
@@ -51,7 +53,17 @@ class NetworkDiagnosticService : Service() {
                     }
                     if (now - lastAppTrafficAt >= APP_TRAFFIC_INTERVAL_MS) {
                         lastAppTrafficAt = now
-                        recordAppTrafficWindow()
+                        // NetworkStatsManager queries can take seconds. Run them separately
+                        // so app-accounting work cannot create artificial gaps in probe timing.
+                        if (appTrafficSampling.compareAndSet(false, true)) {
+                            scope.launch {
+                                try {
+                                    recordAppTrafficWindow()
+                                } finally {
+                                    appTrafficSampling.set(false)
+                                }
+                            }
+                        }
                     }
                 }
             } catch (_: CancellationException) {
@@ -102,6 +114,18 @@ class NetworkDiagnosticService : Service() {
                 .put("tx_bytes", item.txBytes))
         }
         return array
+    }
+
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        try {
+            log.append(JSONObject()
+                .put("record_type", "service_timeout")
+                .put("timestamp_epoch_ms", System.currentTimeMillis())
+                .put("foreground_service_type", fgsType))
+        } finally {
+            // Android 15 requires a dataSync service to stop promptly at its time limit.
+            stopSelf(startId)
+        }
     }
 
     override fun onDestroy() {
