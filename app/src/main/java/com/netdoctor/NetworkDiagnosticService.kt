@@ -86,11 +86,13 @@ class NetworkDiagnosticService : Service() {
         val result = appTrafficSampler.sample()
         if (!result.available) {
             if (!appTrafficUnavailableLogged) {
-                log.append(JSONObject()
+                val unavailable = JSONObject()
                     .put("record_type", "app_traffic_status")
                     .put("timestamp_epoch_ms", System.currentTimeMillis())
-                    .put("available", false)
-                    .put("reason", result.reason ?: "unknown"))
+                    .put("app_traffic_available", false)
+                    .put("reason", result.reason ?: "unknown")
+                log.append(unavailable)
+                appTrafficStore.save(unavailable)
                 appTrafficUnavailableLogged = true
             }
             return
