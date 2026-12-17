@@ -138,6 +138,10 @@ class MainActivity : Activity() {
             trafficSummary.text = "Данных пока нет. Включи дневной режим или запусти подробный тест."
             return
         }
+        if (!snapshot.optBoolean("app_traffic_available", true)) {
+            trafficSummary.text = "Android не вернул статистику: ${snapshot.optString("reason", snapshot.optString("app_traffic_reason", "данные недоступны"))}."
+            return
+        }
         val timestamp = snapshot.optLong("timestamp_epoch_ms")
         val stamp = DateFormat.getDateFormat(this).format(Date(timestamp))
         val time = DateFormat.getTimeFormat(this).format(Date(timestamp))
