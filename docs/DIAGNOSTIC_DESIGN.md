@@ -118,3 +118,19 @@ Even then, report "correlated with app activity", not "app deliberately blocks V
 - Refuse raw-log upload to public repositories.
 - Strip precise location, phone identifiers, subscriber identifiers, SSID/BSSID, URLs, credentials and content.
 - App package names are excluded by default; user may explicitly include selected names for analysis.
+
+
+## Unified full-test implementation
+One button starts a user-visible foreground diagnostic service for up to 5h30 and schedules an immediate WorkManager snapshot plus a 15-minute periodic daily observation. The notification has a Stop action that cancels both modes. START_STICKY and a persisted wall-clock deadline allow ordinary process recreation to resume the remaining time. They cannot bypass force-stop, reboot or OEM restrictions. After detailed sampling ends, coarse daily snapshots continue until the user stops all monitoring.
+
+## Extended probes and app correlation
+- TCP checks to multiple IP endpoints and system DNS every 10 seconds.
+- TLS TCP-connect/handshake and HTTPS status/response checks every 30 seconds.
+- A bounded 256 KiB HTTPS download every five minutes.
+- Network validation, captive portal, estimated first-hop bandwidth and reported signal strength where available.
+- Optional foreground app UID transitions and UID tagging on each probe, requiring Usage Access. Package names are not stored in logs.
+- Local report calculates failure rates, median/p95 and throughput grouped by transport and VPN state, plus foreground UID groups.
+- Report heuristics identify DNS, TCP, TLS, HTTPS and VPN-path candidates; they never claim proof of deliberate interference.
+
+## Android VPN transport detail
+Android NetworkCapabilities may report VPN and its physical bearer transport(s) together. Use a single exposed Wi-Fi/cellular transport when available; mark multiple transports as vpn_underlying_multiple and missing information as vpn_underlying_unknown. Do not guess.
