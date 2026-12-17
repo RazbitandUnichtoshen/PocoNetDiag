@@ -1,42 +1,44 @@
 # NetDoctor — POCO / Android network diagnostics
 
-Private project for diagnosing mobile-network and VPN instability on Android (initial target: POCO X6 Pro / HyperOS).
+Android project for diagnosing mobile-network and VPN instability (initial target: POCO X6 Pro / HyperOS).
 
 ## Goals
 - Record latency, jitter, packet loss and reachability over time.
 - Run repeatable VPN-on / VPN-off comparisons without requiring root.
-- Record user-marked app activity windows and compare them with network degradation.
-- Export a privacy-filtered diagnostic bundle to this private GitHub repository only after the user presses **Upload logs**.
+- Track app traffic consumption separately for Wi-Fi and mobile data when Android exposes it.
+- Keep diagnostic data local by default.
 
 ## Important limits
 Android does not let an ordinary app inspect another VPN app's encrypted tunnel internals. NetDoctor measures end-to-end reachability and latency from the device. Per-app network attribution is restricted by Android; optional Usage Access integration is explicit and user-controlled. No packet payload capture, TLS interception, root access, or covert monitoring.
 
 A correlation between an app being active and VPN degradation is not proof that the app intentionally interferes with VPN. The test protocol uses repeated A/B/A runs and controls for signal strength, server, time and background load.
 
-## Planned test modes
-1. **Long run:** 10 / 30 / 60 minutes; 1-second latency samples; periodic small HTTPS transfer tests.
-2. **VPN comparison:** manual VPN on/off phases; preserve the selected mobile network and test endpoint.
-3. **App impact:** baseline → user launches one selected app → app remains foreground/background → app closed → repeat. Record app label/package only with user consent.
-4. **Network context:** transport type, cellular generation where available, signal level where permitted, DNS resolution timing, IPv4/IPv6 reachability and Android network changes.
+## Test modes
+1. **Focused test:** 10 / 30 / 60 minutes; lightweight records every second; TCP/DNS probes every 10 seconds.
+2. **Daily observation:** one immediate snapshot followed by best-effort WorkManager snapshots approximately every 15 minutes. Android may delay or skip jobs; this is not continuous monitoring and may miss brief network switches.
+3. **App traffic:** optional per-UID byte totals split by Wi-Fi/mobile network types, when supported by Android and the device firmware.
+4. **VPN comparison:** manual VPN on/off phases on the same physical network.
 
-## Privacy and upload
+## Privacy and repository safety
 - No passwords, VPN credentials, message contents, browsing history, full installed-app inventory, or packet payloads.
-- App-traffic accounting is optional and requires the user to grant Android Usage Access in system settings.
-- Exported app-traffic records contain UID and byte totals only; app labels are resolved locally on the phone for the on-device top-consumers view.
-- App byte values are rolling 15-minute query totals, sampled once per minute. Android's system accounting buckets can be much coarser, so these are approximate and are not per-minute deltas.
-- Upload is manual, never automatic in the background.
-- GitHub credentials must be stored using Android Keystore-backed encrypted storage; never commit a token into source code, logs, or this repository.
-- Before upload, show the user a preview of included fields and allow redaction.
+- App-traffic accounting requires the user to grant Android Usage Access in system settings.
+- Diagnostic records contain UID and byte totals only; app labels are resolved locally on the phone and are not written to JSONL.
+- Android's network accounting uses time buckets that may be much coarser than a minute. Per-app totals are approximate and must not be interpreted as exact per-minute deltas.
+- GitHub upload is not implemented. Do not upload real device logs to this repository while it is public.
+- Before any future upload feature is enabled, it must verify repository visibility, show the exact export preview, redact sensitive fields, and require explicit confirmation. Prefer a separate private repository for real logs.
+- GitHub credentials must never be embedded in the APK or committed to source.
 
 ## Current implementation status
-- Implemented: network session events that separate Wi-Fi, cellular and other transports; VPN connect/disconnect events; private JSONL logging; 10 / 30 / 60 minute user-started foreground test sessions.
-- Implemented probes: TCP connect to Cloudflare HTTPS, TCP reachability to Google's DNS service, and system DNS resolution timing. Lightweight records are sampled once per second; these reachability probes run every 10 seconds.
-- Implemented (experimental): optional per-UID byte accounting through NetworkStatsManager after Usage Access is granted. Wi-Fi and mobile network types are queried separately; records are explicitly marked as rolling 15-minute query totals.
+- Implemented: network session events that separate Wi-Fi, cellular and other transports; VPN connect/disconnect events; private app-storage JSONL logging; 10 / 30 / 60 minute user-started foreground test sessions.
+- Implemented probes: TCP connect to Cloudflare HTTPS, TCP reachability to Google's DNS service, and system DNS resolution timing. Lightweight records are sampled once per second; reachability probes run every 10 seconds.
+- Implemented (experimental): optional per-UID byte accounting through NetworkStatsManager after Usage Access is granted. Wi-Fi and mobile network types are queried separately.
 - Implemented: local top-consumer view resolving app labels on-device from observed UIDs. Package names and labels are not included in JSONL records.
-- Network transitions and VPN state are recorded with timestamps and session IDs. Opaque Android network handles, SSIDs, BSSIDs and location are not exported. When Android cannot identify the physical route under VPN, the session is labelled unknown rather than guessed.
-- Not implemented yet: daily summary UI, throughput tests, TLS/HTTPS timing, GitHub upload, signal-strength history, and controlled app-impact experiment UI.
+- Implemented: best-effort daily snapshots through WorkManager, including VPN/transport state, a TCP probe, and day-to-date per-UID traffic totals when Usage Access is available. Transport changes are detected only between snapshots.
+- When Android cannot identify the physical route under VPN, the session is labelled unknown rather than guessed.
+- Not implemented yet: daily charts/report, throughput tests, TLS/HTTPS timing, GitHub upload, signal-strength history, and controlled app-impact experiment UI.
 - Build status: APK compilation has not yet been verified. Do not treat this repository state as a tested APK.
 
 ## Android runtime constraints
-- On Android 15 with target SDK 35, dataSync foreground services have a six-hour aggregate limit per 24 hours. NetDoctor records the timeout and stops cleanly.
-- Current UI offers focused sessions up to 60 minutes; all-day continuous monitoring is not implemented.
+- Focused tests use a visible foreground service and are limited to 60 minutes in the current UI.
+- Android 15 limits dataSync foreground services to six aggregate hours per 24 hours for apps targeting API 35. NetDoctor logs the timeout and stops cleanly.
+- Daily WorkManager snapshots are approximate and may be delayed by Doze, battery restrictions or HyperOS power management.
