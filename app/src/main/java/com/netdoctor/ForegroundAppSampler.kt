@@ -18,8 +18,19 @@ class ForegroundAppSampler(context: Context) {
     fun currentUid(): Int? = foregroundUid
 
     fun poll(): JSONObject? {
-        if (!AppTrafficSampler(appContext).hasUsageAccess()) return null
         val now = System.currentTimeMillis()
+        if (!AppTrafficSampler(appContext).hasUsageAccess()) {
+            lastQueryMs = now
+            if (foregroundUid != null) {
+                foregroundUid = null
+                return JSONObject()
+                    .put("record_type", "foreground_app_transition")
+                    .put("timestamp_epoch_ms", now)
+                    .put("foreground_uid", JSONObject.NULL)
+                    .put("source", "usage_access_unavailable")
+            }
+            return null
+        }
         if (now <= lastQueryMs) return null
         return try {
             val events = usage.queryEvents(lastQueryMs, now)
@@ -56,8 +67,11 @@ class ForegroundAppSampler(context: Context) {
                 .put("foreground_uid", foregroundUid ?: JSONObject.NULL)
                 .put("source", "android_usage_events")
         } catch (_: SecurityException) {
+            foregroundUid = null
+            lastQueryMs = now
             null
         } catch (_: Exception) {
+            lastQueryMs = now
             null
         }
     }
