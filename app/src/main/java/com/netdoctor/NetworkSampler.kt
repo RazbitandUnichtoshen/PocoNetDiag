@@ -10,7 +10,6 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONObject
-import java.net.HttpURLConnection
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.URL
@@ -68,6 +67,11 @@ class NetworkSampler(
                     environment.put("validated", caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED))
                     environment.put("captive_portal", caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL))
                     environment.put("not_metered", caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED))
+                    environment.put("not_congested", caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_CONGESTED))
+                    environment.put("not_suspended", caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_SUSPENDED))
+                    environment.put("transport_wifi", caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI))
+                    environment.put("transport_cellular", caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR))
+                    environment.put("transport_vpn", caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN))
                     environment.put("estimated_downstream_kbps", caps.linkDownstreamBandwidthKbps)
                     environment.put("estimated_upstream_kbps", caps.linkUpstreamBandwidthKbps)
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
