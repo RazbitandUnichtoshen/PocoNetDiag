@@ -45,14 +45,16 @@ class ForegroundAppSampler(context: Context) {
                     continue
                 }
                 when (event.eventType) {
-                    UsageEvents.Event.ACTIVITY_RESUMED -> {
+                    UsageEvents.Event.ACTIVITY_RESUMED,
+                    UsageEvents.Event.MOVE_TO_FOREGROUND -> {
                         if (foregroundUid != uid) {
                             foregroundUid = uid
                             changed = true
                         }
                     }
                     UsageEvents.Event.ACTIVITY_PAUSED,
-                    UsageEvents.Event.ACTIVITY_STOPPED -> {
+                    UsageEvents.Event.ACTIVITY_STOPPED,
+                    UsageEvents.Event.MOVE_TO_BACKGROUND -> {
                         if (foregroundUid == uid) {
                             foregroundUid = null
                             changed = true
