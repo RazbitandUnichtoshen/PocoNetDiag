@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import android.os.SystemClock
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -34,6 +35,7 @@ class NetworkDiagnosticService : Service() {
     private lateinit var appTrafficStore: AppTrafficSnapshotStore
     private lateinit var foregroundApps: ForegroundAppSampler
     private var samplingJob: Job? = null
+    private var wakeLock: PowerManager.WakeLock? = null
     private var lastNotificationAt = 0L
     private var lastAppTrafficAt = 0L
     private var lastReportAt = 0L
@@ -57,6 +59,7 @@ class NetworkDiagnosticService : Service() {
                 .put("timestamp_epoch_ms", System.currentTimeMillis())
                 .put("reason", "user_request"))
             clearDeadline()
+            releaseWakeLock()
             DailyObservationScheduler.stop(this)
             samplingJob?.cancel()
             stopForeground(STOP_FOREGROUND_REMOVE)
@@ -79,6 +82,7 @@ class NetworkDiagnosticService : Service() {
         }
 
         startForeground(NOTIFICATION_ID, buildNotification("Полная диагностика работает"))
+        acquireWakeLock()
         if (intent == null) {
             log.append(JSONObject()
                 .put("record_type", "service_restarted")
@@ -135,6 +139,7 @@ class NetworkDiagnosticService : Service() {
                 } finally {
                     DiagnosticReportBuilder.buildAndSave(this@NetworkDiagnosticService)
                     clearDeadline()
+                    releaseWakeLock()
                     stopForeground(STOP_FOREGROUND_REMOVE)
                     stopSelf()
                 }
@@ -209,6 +214,7 @@ class NetworkDiagnosticService : Service() {
                 .put("fallback", "daily_workmanager_observation_remains_scheduled"))
         } finally {
             clearDeadline()
+            releaseWakeLock()
             samplingJob?.cancel()
             stopSelf(startId)
         }
@@ -222,7 +228,33 @@ class NetworkDiagnosticService : Service() {
         super.onTaskRemoved(rootIntent)
     }
 
+    private fun acquireWakeLock() {
+        try {
+            val manager = getSystemService(PowerManager::class.java)
+            if (wakeLock == null) {
+                wakeLock = manager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "NetDoctor:Diagnostic").apply {
+                    setReferenceCounted(false)
+                }
+            }
+            if (wakeLock?.isHeld != true) {
+                wakeLock?.acquire(DEFAULT_DURATION_MS + WAKE_LOCK_GRACE_MS)
+            }
+        } catch (e: Exception) {
+            log.append(JSONObject()
+                .put("record_type", "wake_lock_error")
+                .put("timestamp_epoch_ms", System.currentTimeMillis())
+                .put("error", e.javaClass.simpleName))
+        }
+    }
+
+    private fun releaseWakeLock() {
+        try {
+            if (wakeLock?.isHeld == true) wakeLock?.release()
+        } catch (_: Exception) { }
+    }
+
     override fun onDestroy() {
+        releaseWakeLock()
         tracker.stop()
         scope.cancel()
         super.onDestroy()
@@ -275,6 +307,7 @@ class NetworkDiagnosticService : Service() {
         private const val APP_TRAFFIC_INTERVAL_MS = 60_000L
         private const val NOTIFICATION_UPDATE_INTERVAL_MS = 10_000L
         private const val REPORT_INTERVAL_MS = 15 * 60_000L
+        private const val WAKE_LOCK_GRACE_MS = 5 * 60_000L
         private const val CHANNEL_ID = "netdoctor_diagnostics"
         private const val NOTIFICATION_ID = 4102
         private const val PREFS_NAME = "netdoctor_diagnostic_state"
