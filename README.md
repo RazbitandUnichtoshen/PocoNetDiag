@@ -49,3 +49,7 @@ A debug APK was successfully compiled by GitHub Actions on 2026-12-17 from commi
 
 ## User-controlled export
 The app can build a ZIP containing up to seven daily JSONL logs and summary JSON files, show a confirmation prompt, and open the Android share sheet. UID values are included for app correlation; package names and labels are not stored. There is no automatic upload. The current GitHub repository is public, so raw device logs must not be committed here. A private-repository uploader is not implemented.
+
+
+## Commute / route capture
+For a homeward commute, start the full diagnostic session before departure and leave it running until arrival. Existing one-second network/VPN sampling, session-change events, 10-second TCP/DNS probes, 30-second TLS/HTTPS probes and bounded throughput checks provide a timestamped record of interruptions. NetDoctor does not collect GPS or cell-tower identifiers; add approximate landmark/time notes separately after stopping safely. Keep the same VPN server and do not toggle network settings during the run. Never interact with the phone while driving. See [the commute protocol](docs/TEST_PROTOCOL.md#commute--route-observation-no-gps).
