@@ -4,10 +4,11 @@ import android.Manifest
 import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.os.Bundle
 import android.provider.Settings
 import android.text.format.DateFormat
 import android.view.Gravity
@@ -18,51 +19,49 @@ import android.widget.TextView
 import org.json.JSONArray
 import java.util.Date
 
+/** Single-button launcher for the complete diagnostic session. */
 class MainActivity : Activity() {
     private lateinit var status: TextView
     private lateinit var trafficSummary: TextView
+    private lateinit var start: Button
     private lateinit var stop: Button
-    private lateinit var starts: List<Button>
     private val refreshHandler = Handler(Looper.getMainLooper())
     private val refreshRunnable = object : Runnable {
         override fun run() {
             refreshTrafficSummary()
-            refreshHandler.postDelayed(this, 15_000L)
+            refreshRunState()
+            refreshHandler.postDelayed(this, 10_000L)
         }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        status = TextView(this).apply { textSize = 17f; text = "Готов к диагностике" }
+        status = TextView(this).apply { textSize = 17f }
         trafficSummary = TextView(this).apply { textSize = 14f }
-        stop = Button(this).apply { text = "Остановить тест"; isEnabled = false }
+        start = Button(this).apply { text = "НАЧАТЬ ПОЛНУЮ ДИАГНОСТИКУ" }
+        stop = Button(this).apply { text = "ОСТАНОВИТЬ ВСЁ"; isEnabled = false }
 
-        val options = listOf(10, 30, 60)
-        starts = options.map { minutes ->
-            Button(this).apply { text = "Подробный тест · $minutes минут" }
-        }
         val usageAccess = Button(this).apply {
-            text = "Настроить учёт трафика приложений"
+            text = "Разрешить учёт трафика и активности приложений"
             setOnClickListener {
                 try {
                     startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
                 } catch (_: Exception) {
-                    status.text = "Не удалось открыть настройки Usage Access на этой прошивке."
+                    status.text = "Не удалось открыть Usage Access. Найди NetDoctor в специальных разрешениях."
                 }
             }
         }
-        val startDaily = Button(this).apply {
-            text = "Включить наблюдение на весь день"
+        val batterySettings = Button(this).apply {
+            text = "Настроить работу в фоне (важно для HyperOS)"
             setOnClickListener {
-                DailyObservationScheduler.start(this@MainActivity)
-                status.text = "Дневное наблюдение включено: первый замер поставлен в очередь, далее примерно раз в 15 минут."
-            }
-        }
-        val stopDaily = Button(this).apply {
-            text = "Отключить дневное наблюдение"
-            setOnClickListener {
-                DailyObservationScheduler.stop(this@MainActivity)
-                status.text = "Дневное наблюдение остановлено."
+                try {
+                    startActivity(Intent(
+                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.parse("package:$packageName")
+                    ))
+                } catch (_: Exception) {
+                    status.text = "Открой системные настройки приложений и выбери NetDoctor."
+                }
             }
         }
 
@@ -73,54 +72,63 @@ class MainActivity : Activity() {
                 text = "NetDoctor"; textSize = 26f; gravity = Gravity.CENTER
             })
             addView(status)
-            addView(TextView(this@MainActivity).apply {
-                text = "Подробный тест пишет секундные записи, проверяет TCP/DNS раз в 10 секунд и TLS/HTTPS раз в 30 секунд. Wi-Fi и мобильная сеть разделяются; VPN и смены сети фиксируются."
-                textSize = 14f
-            })
-            starts.forEach { addView(it) }
+            addView(start)
             addView(stop)
             addView(TextView(this@MainActivity).apply {
-                text = "Дневной режим работает иначе: WorkManager делает короткие замеры примерно раз в 15 минут. Android может задерживать их в режиме энергосбережения; быстрые переключения между замерами могут быть пропущены."
+                text = "Одна кнопка запускает всё: подробные замеры до 5 ч 30 мин и параллельное фоновое наблюдение на весь день. При сворачивании приложение продолжает работу с постоянным уведомлением. Если Android завершит процесс, дневные снимки WorkManager останутся резервным источником, а разрывы будут видны в логах."
                 textSize = 14f
             })
-            addView(startDaily)
-            addView(stopDaily)
             addView(TextView(this@MainActivity).apply {
-                text = "Необязательно: Usage Access позволяет читать системные счётчики трафика по UID отдельно для Wi-Fi и мобильной сети. Названия приложений показываются только локально; в логи пишутся UID и байты. На некоторых прошивках статистика может быть недоступна."
+                text = "Проверки: сеть и VPN каждую секунду; TCP/DNS раз в 10 секунд; TLS/HTTPS и состояние сети раз в 30 секунд; ограниченная загрузка 256 КБ раз в 5 минут; трафик по приложениям и активное приложение при разрешённом Usage Access. Wi-Fi и мобильная сеть анализируются отдельно."
+                textSize = 14f
+            })
+            addView(TextView(this@MainActivity).apply {
+                text = "Для точного сравнения вручную переключай VPN как обычно. NetDoctor не может безопасно переключать сторонний VPN за тебя. Не меняй одновременно сервер, сеть и другие настройки — иначе причины будет сложнее разделить."
                 textSize = 14f
             })
             addView(usageAccess)
             addView(TextView(this@MainActivity).apply {
-                text = "Последние данные по приложениям:"
+                text = "Чтобы HyperOS не душила сбор: открой настройки NetDoctor → Батарея → Без ограничений. Если доступно, включи автозапуск. Не отключай системные ограничения для других приложений."
+                textSize = 14f
+            })
+            addView(batterySettings)
+            addView(TextView(this@MainActivity).apply {
+                text = "Последние данные по приложениям (названия видны только на телефоне):"
                 textSize = 16f
             })
             addView(trafficSummary)
         }
         setContentView(ScrollView(this).apply { addView(content) })
 
-        starts.forEachIndexed { index, button ->
-            button.setOnClickListener {
-                val minutes = options[index]
-                requestNotificationPermissionIfNeeded()
-                NetworkDiagnosticService.start(this, minutes * 60_000L)
-                status.text = "Запущен подробный тест на $minutes минут."
-                starts.forEach { it.isEnabled = false }
+        start.setOnClickListener {
+            requestNotificationPermissionIfNeeded()
+            DailyObservationScheduler.start(this)
+            try {
+                NetworkDiagnosticService.start(this)
+                status.text = "Полная диагностика запущена. Можно свернуть приложение."
+                start.isEnabled = false
                 stop.isEnabled = true
+            } catch (e: Exception) {
+                DailyObservationScheduler.stop(this)
+                status.text = "Не удалось запустить фоновую диагностику: ${e.javaClass.simpleName}"
             }
         }
         stop.setOnClickListener {
-            stopService(Intent(this, NetworkDiagnosticService::class.java))
-            status.text = "Остановка теста запрошена."
-            starts.forEach { it.isEnabled = true }
+            NetworkDiagnosticService.stop(this)
+            DailyObservationScheduler.stop(this)
+            status.text = "Остановка подробного и дневного наблюдения запрошена."
+            start.isEnabled = true
             stop.isEnabled = false
         }
+        refreshRunState()
     }
 
     override fun onResume() {
         super.onResume()
         refreshTrafficSummary()
+        refreshRunState()
         refreshHandler.removeCallbacks(refreshRunnable)
-        refreshHandler.postDelayed(refreshRunnable, 15_000L)
+        refreshHandler.postDelayed(refreshRunnable, 10_000L)
     }
 
     override fun onPause() {
@@ -128,14 +136,30 @@ class MainActivity : Activity() {
         super.onPause()
     }
 
+    private fun refreshRunState() {
+        val deadline = getSharedPreferences("netdoctor_diagnostic_state", MODE_PRIVATE)
+            .getLong("active_until_epoch_ms", 0L)
+        val active = deadline > System.currentTimeMillis()
+        if (active) {
+            val remainingMinutes = ((deadline - System.currentTimeMillis()) / 60_000L).coerceAtLeast(0L)
+            status.text = "Подробная диагностика активна · осталось около $remainingMinutes мин. Дневное наблюдение запланировано."
+        } else if (start.isEnabled.not()) {
+            status.text = "Подробный режим завершён или остановлен. Проверь, что дневное наблюдение остановлено отдельно."
+        } else if (status.text.isNullOrBlank()) {
+            status.text = "Готов к полной диагностике."
+        }
+        start.isEnabled = !active
+        stop.isEnabled = active
+    }
+
     private fun refreshTrafficSummary() {
         if (!AppTrafficSampler(this).hasUsageAccess()) {
-            trafficSummary.text = "Учёт приложений выключен. Разрешение можно включить кнопкой выше."
+            trafficSummary.text = "Usage Access не включён. Сетевые тесты работают и без него, но список приложений будет недоступен."
             return
         }
         val snapshot = AppTrafficSnapshotStore(this).load()
         if (snapshot == null) {
-            trafficSummary.text = "Данных пока нет. Включи дневной режим или запусти подробный тест."
+            trafficSummary.text = "Данных пока нет. Запусти полную диагностику."
             return
         }
         if (!snapshot.optBoolean("app_traffic_available", true)) {
@@ -146,11 +170,10 @@ class MainActivity : Activity() {
         val stamp = DateFormat.getDateFormat(this).format(Date(timestamp))
         val time = DateFormat.getTimeFormat(this).format(Date(timestamp))
         val output = StringBuilder("Обновлено: $stamp $time\n")
-        val note = snapshot.optString("accounting_note")
-        if (note == "day_to_date_totals_not_interval_deltas") {
-            output.append("С начала дня по данным Android. Системные интервалы могут быть крупнее 15 минут.\n\n")
+        if (snapshot.optString("accounting_note") == "day_to_date_totals_not_interval_deltas") {
+            output.append("С начала дня по системным счётчикам; интервалы могут быть крупнее 15 минут.\n\n")
         } else {
-            output.append("Запрошено за последние 15 минут; точность зависит от системных интервалов.\n\n")
+            output.append("Оценка за последние 15 минут; точность зависит от Android.\n\n")
         }
         output.append("МОБИЛЬНАЯ СЕТЬ\n")
         appendTopUids(output, snapshot.optJSONArray("mobile_by_uid"))
@@ -164,15 +187,12 @@ class MainActivity : Activity() {
             output.append("Нет данных / Android не вернул статистику.\n")
             return
         }
-        val limit = minOf(entries.length(), 8)
-        for (index in 0 until limit) {
+        for (index in 0 until minOf(entries.length(), 8)) {
             val item = entries.optJSONObject(index) ?: continue
             val uid = item.optInt("uid", -1)
-            val rx = item.optLong("rx_bytes")
-            val tx = item.optLong("tx_bytes")
             output.append(resolveUidLabel(uid))
-                .append(" · ↓ ").append(formatBytes(rx))
-                .append(" / ↑ ").append(formatBytes(tx))
+                .append(" · ↓ ").append(formatBytes(item.optLong("rx_bytes")))
+                .append(" / ↑ ").append(formatBytes(item.optLong("tx_bytes")))
                 .append("\n")
         }
     }
@@ -183,11 +203,8 @@ class MainActivity : Activity() {
         if (packages.isNullOrEmpty()) return "Системный UID $uid"
         val labels = packages.mapNotNull { packageName ->
             try {
-                val app = packageManager.getApplicationInfo(packageName, 0)
-                packageManager.getApplicationLabel(app).toString()
-            } catch (_: Exception) {
-                null
-            }
+                packageManager.getApplicationLabel(packageManager.getApplicationInfo(packageName, 0)).toString()
+            } catch (_: Exception) { null }
         }.distinct()
         return when {
             labels.isEmpty() -> "UID $uid"
