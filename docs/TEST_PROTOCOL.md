@@ -10,7 +10,7 @@ Determine whether VPN degradation is associated with mobile-network conditions, 
 - Daily background mode: immediate WorkManager snapshot followed by best-effort snapshots approximately every 15 minutes. Android may delay jobs; brief transitions between snapshots can be missed.
 - Daily snapshots include current transport/VPN state, a TCP connect result and day-to-date per-UID counters if Usage Access is granted.
 - Optional per-UID app traffic query: once per minute over a rolling 15-minute range. Android's internal accounting buckets may be much coarser, so values are approximate and not exact minute deltas.
-- Detailed mode downloads at most 256 KiB from a fixed HTTPS endpoint every five minutes; daily snapshots do not run throughput tests.
+- Detailed mode downloads at most 256 KiB every five minutes, alternating between independent Cloudflare and httpbin HTTPS endpoints; daily snapshots do not run throughput tests.
 
 ## Session durations
 One button starts a detailed foreground session capped at 5h30 plus a parallel best-effort daily WorkManager schedule. One stop action cancels both. Detailed mode has a bounded partial wake lock and ongoing notification.
@@ -87,7 +87,7 @@ The app can build a ZIP containing up to seven daily JSONL logs and summary JSON
 - Update Sota Connect to the latest official release before the controlled test. The vendor's current release page lists v1.9.8 (8 Dec 2026); release notes include Android connection fixes. Keep the current server noted before changing it.
 - Run a baseline with the current Sota server, then repeat with "Best server" or a different country. After moving between Wi-Fi and cellular, manually disconnect and reconnect Sota as its official guide recommends.
 - On HyperOS remove background restrictions for Sota Connect and NetDoctor; do not enable battery saver during the test.
-- The throughput probe records HTTP status, content length, bytes received, timeout/early EOF and flags an exact 16,384-byte read-timeout plateau. Two or more repeats in the same transport/VPN group raise a candidate finding; this is not proof of DPI or operator intent.
+- The throughput probe alternates independent Cloudflare and httpbin endpoints and records endpoint, HTTP status, content length, bytes received, timeout/early EOF. It flags an exact 16,384-byte read-timeout plateau separately for each endpoint. Two or more repeats on the same endpoint and transport/VPN group raise a candidate finding; matching failures across both providers are stronger evidence of a path-level issue, not proof of DPI or operator intent.
 - Compare the same physical network with VPN OFF and ON, then repeat on Wi-Fi. A strong result is a repeated plateau only on MTS, with normal transfer on Wi-Fi or another mobile network. A single Cloudflare endpoint is not enough to identify the cause; confirm with an independent HTTPS download endpoint before making a claim.
 - To compare locations inside a building, keep the phone in the same orientation and run the same 5–10 minute sequence at each location. Note the time and location label manually (e.g. "work floor" / "lunch area"); do not record GPS.
 
