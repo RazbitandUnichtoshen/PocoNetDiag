@@ -5,7 +5,7 @@ Identify where the user's mobile VPN connection degrades and whether any app act
 
 ## Data collection layers
 
-### A. Network identity and transitions (event-driven + 5–10 second context)
+### A. Network identity and transitions
 Every sample belongs to a distinct network session. Never merge Wi-Fi and cellular observations into one continuous performance series.
 - Active transports: Wi-Fi, cellular, Ethernet, VPN, and combinations where Android exposes them.
 - VPN transport presence and transitions.
@@ -18,24 +18,25 @@ Every sample belongs to a distinct network session. Never merge Wi-Fi and cellul
 - Optional carrier label only with user approval; no IMSI, ICCID, phone number, BSSID, SSID or precise location in uploaded logs by default.
 
 ### B. Session segmentation rules
-- A transition from cellular to Wi-Fi closes the cellular session and opens a new Wi-Fi session immediately.
-- A transition from Wi-Fi to cellular closes the Wi-Fi session and opens a new cellular session.
-- A VPN connecting/disconnecting or changing underlying network is recorded as a separate path-change event inside the active transport session.
-- Wi-Fi reconnects, switching access points, cellular technology changes and network loss/recovery create transition markers; if Android supplies a new Network identity, start a new sub-session.
+- A transition from cellular to Wi-Fi closes the cellular session and opens a new Wi-Fi session immediately in the focused foreground test.
+- A transition from Wi-Fi to cellular closes the Wi-Fi session and opens a new cellular session immediately in the focused foreground test.
+- A VPN connecting/disconnecting is recorded as a separate path-change event inside the active transport session.
 - When VPN is the default route and Android exposes multiple possible physical networks without identifying the VPN's underlying route, label the transport vpn_underlying_unknown. Do not guess based on Wi-Fi preference or validation score.
+- Daily WorkManager snapshots compare the last observed transport/VPN state and record a transition when it differs. The transition time is only bounded by the previous and current snapshot; brief switches between snapshots can be missed.
 - Preserve the previous session's final counters and summary. Never calculate a single speed/latency average across different transports.
 - The daily report shows separate totals and charts for Wi-Fi, mobile data, and VPN state, plus a chronological transition timeline.
-- App traffic counters are attributed to the transport/template Android reports. If Android cannot reliably split per-app bytes by transport, label them "transport attribution unavailable" instead of guessing.
+- App traffic counters are attributed to the transport type Android reports. If Android cannot reliably split per-app bytes by transport, label them unavailable instead of guessing.
 
-### C. Reachability pipeline (per active session)
-Run a lightweight latency probe once per second; run full DNS/TCP/TLS/HTTPS checks every 10 seconds.
-1. DNS resolution time and returned address family.
-2. TCP connect time to controlled endpoints.
-3. TLS handshake time.
-4. HTTPS request time and status.
-5. Optional small bounded download throughput every 60 seconds.
+### C. Reachability pipeline
+Focused test:
+- Lightweight JSONL records once per second.
+- TCP connect to two fixed endpoints and DNS resolution every 10 seconds.
+- TLS, HTTPS status and throughput probes are planned but not yet implemented.
 
-Use at least two independent endpoints, preferably one controlled by the project and one established public endpoint. Do not treat ICMP loss alone as proof of censorship. Store endpoint labels, not arbitrary browsing destinations.
+Daily observation:
+- WorkManager performs a short best-effort snapshot approximately every 15 minutes.
+- Each snapshot records current transport/VPN state, one TCP connect result, and day-to-date per-UID traffic totals when Usage Access is granted.
+- WorkManager timing is inexact. Do not infer that no network transition occurred just because adjacent snapshots match.
 
 ### D. VPN-path comparison
 - Detect whether Android reports a VPN transport.
@@ -43,16 +44,16 @@ Use at least two independent endpoints, preferably one controlled by the project
 - Compare VPN ON/OFF using explicit user-controlled phases.
 - Compare multiple VPN endpoints only when the user manually changes them.
 - Record DNS/TCP/TLS/HTTP outcomes separately to locate the failure stage.
-- Record whether the VPN path changes when switching Wi-Fi/mobile data.
+- Record whether the VPN path changes when switching Wi-Fi/mobile data, when Android exposes enough information.
 
 ### E. App traffic consumption
 - Offer optional Android Usage Access permission with a clear explanation.
 - Use Android NetworkStatsManager querySummary separately for Wi-Fi and mobile network types, with a null subscriber ID to avoid restricted subscriber identifiers.
-- Record per-UID RX/TX byte totals without package names by default. UID-to-app labels are not currently exported.
-- The current prototype queries a rolling 15-minute range once per minute. Android network statistics use time buckets that may be much coarser, so these values are approximate window totals, not precise per-minute deltas.
+- Record per-UID RX/TX byte totals without package names by default. UID-to-app labels are resolved locally for the top-consumer screen and are not written to logs.
+- Focused tests query a rolling 15-minute range once per minute. Daily snapshots query from local midnight to the current time. Android network statistics use time buckets that may be much coarser, so values are approximate totals, not precise per-minute deltas.
 - Mark unsupported, permission-denied and missing data explicitly. Do not fabricate per-app attribution from total mobile byte counters.
 - UsageStats foreground events are timing context only; they are not network-byte counters.
-- If the OEM/API blocks reliable per-UID data, show Android's own Data usage screen as the authoritative fallback and retain only phase markers.
+- If the OEM/API blocks reliable per-UID data, show Android's own Data usage screen as the authoritative fallback.
 
 ### F. Resource pressure
 - Sample app process state only where public APIs permit.
@@ -61,13 +62,17 @@ Use at least two independent endpoints, preferably one controlled by the project
 
 ## Test modes
 
-### Daily observation
-- Offer a user-started observation window with a visible ongoing notification and pause/stop controls.
-- Keep separate Wi-Fi and mobile sessions across the day; survive transport transitions without merging data.
-- Offer 10 / 30 / 60 minute focused sessions as well.
-- Use a lightweight latency probe once per second, full DNS/TCP/TLS/HTTPS probe every 10 seconds, and a small throughput probe every 60 seconds with a strict daily/session data cap.
+### Focused foreground test
+- User-started 10 / 30 / 60 minute sessions with a visible ongoing notification.
+- One-second lightweight records and 10-second TCP/DNS probes.
 - If Android kills the process, mark the gap; do not fabricate continuity.
-- Current foreground-service implementation is not an all-day recorder. On Android 15 with target SDK 35, dataSync foreground services have a six-hour aggregate limit per 24 hours; timeout handling must stop the service cleanly.
+
+### Daily background observation
+- User starts and stops a unique WorkManager periodic job.
+- An immediate snapshot is queued, followed by best-effort periodic snapshots with a 15-minute interval.
+- Record transport/VPN state, a bounded TCP probe and day-to-date per-UID counters.
+- Detect only changes between snapshots; exact transition time and brief network switches are not known.
+- WorkManager can be delayed by Doze, battery saver, OEM restrictions or system load. It is not a continuous recorder.
 
 ### App consumption survey
 Observe per-UID byte totals and compare the rolling system-reported window on Wi-Fi and mobile. The API's time buckets may be coarse; this is a consumption survey, not a second-by-second attribution timeline. Include system UIDs where Android reports them.
@@ -90,7 +95,7 @@ VPN OFF → ON → OFF, 5–10 minutes per phase. Keep phone position and networ
 - Latency, DNS, TCP, TLS, HTTPS and throughput per session.
 - Timeout percentage and rolling median/p95 per session.
 - Per-app RX/TX byte totals by transport, with API bucket-granularity and uncertainty flags.
-- Overlay app foreground/background phases on the matching network session only.
+- Overlay app foreground/background phases on the matching network session only when phase markers are available.
 - Cellular signal and Wi-Fi RSSI markers.
 - Confidence label: weak / suggestive / repeatable.
 - Candidate explanation: mobile congestion, Wi-Fi quality/router, radio handover, VPN endpoint, DNS, TLS/protocol filtering, app data saturation, Android power management, or unknown.
@@ -108,5 +113,6 @@ Even then, report "correlated with app activity", not "app deliberately blocks V
 - Local JSONL samples plus compact summary JSON and CSV.
 - Include one record per network session and a separate transition event stream.
 - Manual upload only, after preview and confirmation.
+- Refuse raw-log upload to public repositories.
 - Strip precise location, phone identifiers, subscriber identifiers, SSID/BSSID, URLs, credentials and content.
 - App package names are excluded by default; user may explicitly include selected names for analysis.
