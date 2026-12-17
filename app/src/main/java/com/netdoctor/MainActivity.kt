@@ -23,12 +23,14 @@ import java.util.Date
 class MainActivity : Activity() {
     private lateinit var status: TextView
     private lateinit var trafficSummary: TextView
+    private lateinit var reportSummary: TextView
     private lateinit var start: Button
     private lateinit var stop: Button
     private val refreshHandler = Handler(Looper.getMainLooper())
     private val refreshRunnable = object : Runnable {
         override fun run() {
             refreshTrafficSummary()
+            refreshReport()
             refreshRunState()
             refreshHandler.postDelayed(this, 10_000L)
         }
@@ -38,6 +40,7 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         status = TextView(this).apply { textSize = 17f }
         trafficSummary = TextView(this).apply { textSize = 14f }
+        reportSummary = TextView(this).apply { textSize = 14f }
         start = Button(this).apply { text = "НАЧАТЬ ПОЛНУЮ ДИАГНОСТИКУ" }
         stop = Button(this).apply { text = "ОСТАНОВИТЬ ВСЁ"; isEnabled = false }
 
@@ -97,6 +100,8 @@ class MainActivity : Activity() {
                 textSize = 16f
             })
             addView(trafficSummary)
+            addView(TextView(this@MainActivity).apply { text = "Автоматический разбор причины:"; textSize = 16f })
+            addView(reportSummary)
         }
         setContentView(ScrollView(this).apply { addView(content) })
 
@@ -126,6 +131,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         refreshTrafficSummary()
+        refreshReport()
         refreshRunState()
         refreshHandler.removeCallbacks(refreshRunnable)
         refreshHandler.postDelayed(refreshRunnable, 10_000L)
@@ -150,6 +156,42 @@ class MainActivity : Activity() {
         }
         start.isEnabled = !active
         stop.isEnabled = active
+    }
+
+
+    private fun refreshReport() {
+        val raw = DiagnosticReportBuilder.latestSummary(this)
+        if (raw == null) {
+            reportSummary.text = "Отчёт появится после первых сетевых проверок."
+            return
+        }
+        try {
+            val report = org.json.JSONObject(raw)
+            val hypotheses = report.optJSONArray("hypotheses") ?: JSONArray()
+            val output = StringBuilder("Проверок в отчёте: " + report.optInt("probe_records") + "\\n")
+            for (index in 0 until hypotheses.length()) {
+                val item = hypotheses.optJSONObject(index) ?: continue
+                output.append("• ").append(item.optString("finding")).append("\\n")
+            }
+            val groups = report.optJSONObject("groups") ?: org.json.JSONObject()
+            output.append("\\nПО СЕТЯМ И VPN:\\n")
+            val keys = groups.keys()
+            while (keys.hasNext()) {
+                val key = keys.next()
+                val metrics = groups.optJSONObject(key) ?: continue
+                val speed = metrics.optJSONObject("download_kbps")
+                val tcp = metrics.optJSONObject("tcp_cloudflare_443_ms")
+                val dns = metrics.optJSONObject("dns_example_ms")
+                output.append(key)
+                if (speed != null && !speed.isNull("median")) output.append(" · DL медиана ").append(String.format(java.util.Locale.US, "%.0f", speed.optDouble("median"))).append(" kbps")
+                if (tcp != null) output.append(" · TCP ошибки ").append(String.format(java.util.Locale.US, "%.0f%%", tcp.optDouble("failure_rate") * 100))
+                if (dns != null) output.append(" · DNS ошибки ").append(String.format(java.util.Locale.US, "%.0f%%", dns.optDouble("failure_rate") * 100))
+                output.append("\\n")
+            }
+            reportSummary.text = output.toString()
+        } catch (_: Exception) {
+            reportSummary.text = "Не удалось прочитать последний отчёт."
+        }
     }
 
     private fun refreshTrafficSummary() {
