@@ -83,8 +83,8 @@ class DailyObservationWorker(
             if (traffic.available) {
                 record.put("wifi_by_uid", traffic.wifi.toJsonArray())
                 record.put("mobile_by_uid", traffic.mobile.toJsonArray())
-                AppTrafficSnapshotStore(applicationContext).save(record)
             }
+            AppTrafficSnapshotStore(applicationContext).save(record)
             log.append(record)
             Result.success()
         } catch (e: Exception) {
