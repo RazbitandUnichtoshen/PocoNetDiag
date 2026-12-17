@@ -26,5 +26,9 @@ A correlation between an app being active and VPN degradation is not proof that 
 - GitHub credentials must be stored using Android Keystore-backed encrypted storage; never commit a token into source code, logs, or this repository.
 - Before upload, show the user a preview of included fields and allow redaction.
 
-## Status
-Specification and test protocol are being established before APK implementation. No APK is claimed to exist yet.
+## Current implementation status
+- Implemented: network session events that separate Wi-Fi, cellular and other transports; VPN connect/disconnect events; private JSONL logging; 10 / 30 / 60 minute user-started foreground test sessions.
+- Implemented probes: TCP connect to Cloudflare HTTPS, TCP reachability to Google's DNS service, and system DNS resolution timing, sampled every 10 seconds with lightweight per-second records.
+- Network transitions and VPN state are recorded with timestamps and session IDs. Opaque Android network handles, SSIDs, BSSIDs and location are not exported.
+- Not implemented yet: per-app byte accounting, daily summary UI, throughput tests, TLS/HTTPS timing, GitHub upload, and signal-strength history.
+- Build status: GitHub Actions runs currently fail before any job steps start; APK compilation has not yet been verified. Do not treat this repository state as a tested APK.
