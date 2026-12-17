@@ -80,3 +80,13 @@ Transition-triggered throughput: after VPN or physical-network changes, collect 
 
 ## User-controlled export
 The app can build a ZIP containing up to seven daily JSONL logs and summary JSON files, show a confirmation prompt, and open the Android share sheet. UID values are included for app correlation; package names and labels are not stored. There is no automatic upload. The current GitHub repository is public, so raw device logs must not be committed here. A private-repository uploader is not implemented.
+
+
+## MTS / Sota Connect and 16 KiB transfer-stall check
+- Record the installed Sota Connect version, selected server/country and whether the issue occurs on Wi-Fi, MTS mobile data, or both. Never include the access key in diagnostics.
+- Update Sota Connect to the latest official release before the controlled test. The vendor's current release page lists v1.9.8 (8 Dec 2026); release notes include Android connection fixes. Keep the current server noted before changing it.
+- Run a baseline with the current Sota server, then repeat with "Best server" or a different country. After moving between Wi-Fi and cellular, manually disconnect and reconnect Sota as its official guide recommends.
+- On HyperOS remove background restrictions for Sota Connect and NetDoctor; do not enable battery saver during the test.
+- The throughput probe records HTTP status, content length, bytes received, timeout/early EOF and flags an exact 16,384-byte read-timeout plateau. Two or more repeats in the same transport/VPN group raise a candidate finding; this is not proof of DPI or operator intent.
+- Compare the same physical network with VPN OFF and ON, then repeat on Wi-Fi. A strong result is a repeated plateau only on MTS, with normal transfer on Wi-Fi or another mobile network. A single Cloudflare endpoint is not enough to identify the cause; confirm with an independent HTTPS download endpoint before making a claim.
+- To compare locations inside a building, keep the phone in the same orientation and run the same 5–10 minute sequence at each location. Note the time and location label manually (e.g. "work floor" / "lunch area"); do not record GPS.
