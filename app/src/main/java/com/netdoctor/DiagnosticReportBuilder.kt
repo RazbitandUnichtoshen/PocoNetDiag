@@ -1,0 +1,172 @@
+package com.netdoctor
+
+import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/** Evidence-oriented report. Correlation is never treated as proof of intent. */
+object DiagnosticReportBuilder {
+    private data class GroupKey(val transport: String, val vpn: Boolean) {
+        fun id() = "$transport|vpn=$vpn"
+    }
+
+    private class Metric {
+        var attempts = 0
+        var successes = 0
+        val values = ArrayList<Double>()
+        fun add(value: Double?, success: Boolean = value != null) {
+            attempts++
+            if (success && value != null && value.isFinite()) {
+                successes++
+                values.add(value)
+            }
+        }
+        fun failureRate() = if (attempts == 0) 0.0 else (attempts - successes).toDouble() / attempts
+        fun median() = percentile(0.50)
+        fun p95() = percentile(0.95)
+        private fun percentile(p: Double): Double? {
+            if (values.isEmpty()) return null
+            val sorted = values.sorted()
+            return sorted[((sorted.size - 1) * p).toInt().coerceIn(0, sorted.lastIndex)]
+        }
+        fun json() = JSONObject()
+            .put("attempts", attempts).put("successes", successes)
+            .put("failures", attempts - successes).put("failure_rate", failureRate())
+            .put("median", median() ?: JSONObject.NULL).put("p95", p95() ?: JSONObject.NULL)
+    }
+
+    fun buildAndSave(context: Context): File? {
+        val directory = File(context.filesDir, "diagnostics")
+        val files = directory.listFiles()
+            ?.filter { it.isFile && it.name.startsWith("netdoctor-") && it.name.endsWith(".jsonl") }
+            ?.sortedBy { it.name } ?: return null
+        val groups = LinkedHashMap<GroupKey, LinkedHashMap<String, Metric>>()
+        var firstTimestamp: Long? = null
+        var lastTimestamp: Long? = null
+        var recordsRead = 0
+        fun metric(transport: String, vpn: Boolean, name: String): Metric {
+            val group = groups.getOrPut(GroupKey(transport, vpn)) { LinkedHashMap() }
+            return group.getOrPut(name) { Metric() }
+        }
+
+        for (file in files) file.useLines { lines ->
+            lines.forEach { line ->
+                val record = try { JSONObject(line) } catch (_: Exception) { return@forEach }
+                val type = record.optString("record_type")
+                val timestamp = record.optLong("timestamp_epoch_ms", 0L)
+                if (timestamp > 0L) {
+                    if (firstTimestamp == null || timestamp < firstTimestamp!!) firstTimestamp = timestamp
+                    if (lastTimestamp == null || timestamp > lastTimestamp!!) lastTimestamp = timestamp
+                }
+                val transport = record.optString("transport", "unknown")
+                val vpn = record.optBoolean("vpn_active", false)
+                when (type) {
+                    "tcp_dns_probe" -> {
+                        recordsRead++
+                        for (field in listOf("tcp_cloudflare_443_ms", "tcp_google_dns_53_ms",
+                            "tcp_google_443_ms", "dns_example_ms", "dns_cloudflare_ms")) {
+                            val value = if (record.isNull(field)) null else record.optDouble(field)
+                            metric(transport, vpn, field).add(value)
+                        }
+                    }
+                    "tls_https_probe" -> {
+                        recordsRead++
+                        val tcp = if (record.isNull("tls_cloudflare_tcp_connect_ms")) null else record.optDouble("tls_cloudflare_tcp_connect_ms")
+                        val tls = if (record.isNull("tls_cloudflare_handshake_ms")) null else record.optDouble("tls_cloudflare_handshake_ms")
+                        metric(transport, vpn, "tls_tcp_connect_ms").add(tcp)
+                        metric(transport, vpn, "tls_handshake_ms").add(tls)
+                        for (prefix in listOf("https_cloudflare", "https_google_204")) {
+                            val timeField = "${prefix}_ms"
+                            val statusField = "${prefix}_status"
+                            val time = if (record.isNull(timeField)) null else record.optDouble(timeField)
+                            val status = if (record.isNull(statusField)) -1 else record.optInt(statusField, -1)
+                            metric(transport, vpn, "${prefix}_response_ms").add(time, time != null && status in 200..299)
+                        }
+                    }
+                    "throughput_probe" -> {
+                        recordsRead++
+                        val value = if (record.isNull("download_kbps")) null else record.optDouble("download_kbps")
+                        metric(transport, vpn, "download_kbps").add(value)
+                    }
+                }
+            }
+        }
+
+        val groupsJson = JSONObject()
+        for ((key, metrics) in groups) {
+            val metricsJson = JSONObject()
+            for ((name, value) in metrics) metricsJson.put(name, value.json())
+            groupsJson.put(key.id(), metricsJson)
+        }
+        val hypotheses = JSONArray()
+        fun addHypothesis(code: String, confidence: String, finding: String) {
+            hypotheses.put(JSONObject().put("code", code).put("confidence", confidence).put("finding", finding))
+        }
+
+        for ((key, metrics) in groups) {
+            val tcp = metrics["tcp_cloudflare_443_ms"]
+            val dns = metrics["dns_example_ms"]
+            val tls = metrics["tls_handshake_ms"]
+            val https = metrics["https_google_204_response_ms"]
+            if (dns != null && tcp != null && dns.attempts >= 3 && tcp.successes >= 3 && dns.failureRate() >= 0.5) {
+                addHypothesis("dns_layer", "suggestive",
+                    "На ${key.transport} (VPN=${key.vpn}) системный DNS часто не отвечает, хотя TCP до IP доступен. Проверить DNS-резолвер/маршрут DNS.")
+            }
+            if (tls != null && tcp != null && tls.attempts >= 3 && tls.failureRate() >= 0.5 && tcp.failureRate() < 0.25) {
+                addHypothesis("tls_layer", "suggestive",
+                    "На ${key.transport} (VPN=${key.vpn}) TCP проходит, но TLS handshake часто срывается. Проверить TLS/протокол/сертификатный путь.")
+            }
+            if (https != null && tls != null && https.attempts >= 3 && https.failureRate() >= 0.5 && tls.failureRate() < 0.25) {
+                addHypothesis("https_layer", "suggestive",
+                    "На ${key.transport} (VPN=${key.vpn}) TLS проходит, но HTTPS-ответы часто неуспешны. Проверить HTTP-слой, endpoint и ответы сервера.")
+            }
+        }
+
+        for (transport in groups.keys.map { it.transport }.distinct()) {
+            val off = groups[GroupKey(transport, false)]
+            val on = groups[GroupKey(transport, true)]
+            val offSpeed = off?.get("download_kbps")
+            val onSpeed = on?.get("download_kbps")
+            val offTcp = off?.get("tcp_cloudflare_443_ms")
+            val onTcp = on?.get("tcp_cloudflare_443_ms")
+            if (off != null && on != null && offSpeed != null && onSpeed != null &&
+                offSpeed.successes >= 3 && onSpeed.successes >= 3 &&
+                offSpeed.median() != null && onSpeed.median() != null) {
+                val ratio = onSpeed.median()!! / offSpeed.median()!!.coerceAtLeast(1.0)
+                val tcpOffFail = offTcp?.failureRate() ?: 0.0
+                val tcpOnFail = onTcp?.failureRate() ?: 0.0
+                if (ratio < 0.5 || tcpOnFail - tcpOffFail > 0.30) {
+                    addHypothesis("vpn_path_candidate", "suggestive",
+                        "На одном типе сети результаты при VPN заметно хуже без VPN (отношение медианной скорости=${String.format(Locale.US, "%.2f", ratio)}, разница TCP-ошибок=${String.format(Locale.US, "%.0f", (tcpOnFail - tcpOffFail) * 100)} п.п.). Это кандидат на VPN-путь/сервер/протокол, нужна повторная A/B/A проверка.")
+                }
+            }
+        }
+        if (hypotheses.length() == 0) addHypothesis("insufficient_evidence", "weak",
+            "Пока нет устойчивого сигнала для локализации причины. Нужны повторные сравнения VPN ON/OFF на одном транспорте и достаточное число проб.")
+
+        val report = JSONObject()
+            .put("report_version", 1)
+            .put("generated_at_epoch_ms", System.currentTimeMillis())
+            .put("first_record_epoch_ms", firstTimestamp ?: JSONObject.NULL)
+            .put("last_record_epoch_ms", lastTimestamp ?: JSONObject.NULL)
+            .put("probe_records", recordsRead)
+            .put("groups", groupsJson)
+            .put("hypotheses", hypotheses)
+            .put("interpretation_limit", "Correlations do not prove deliberate interference. Android network accounting and VPN underlying-route visibility are approximate.")
+        val date = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+        val output = File(directory, "diagnostic-summary-$date.json")
+        return try { output.writeText(report.toString(2), Charsets.UTF_8); output } catch (_: Exception) { null }
+    }
+
+    fun latestSummary(context: Context): String? {
+        val directory = File(context.filesDir, "diagnostics")
+        val file = directory.listFiles()
+            ?.filter { it.isFile && it.name.startsWith("diagnostic-summary-") && it.name.endsWith(".json") }
+            ?.maxByOrNull { it.lastModified() } ?: return null
+        return try { file.readText(Charsets.UTF_8) } catch (_: Exception) { null }
+    }
+}
