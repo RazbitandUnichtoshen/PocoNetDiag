@@ -45,11 +45,17 @@ object DiagnosticReportBuilder {
             ?.filter { it.isFile && it.name.startsWith("netdoctor-") && it.name.endsWith(".jsonl") }
             ?.sortedBy { it.name } ?: return null
         val groups = LinkedHashMap<GroupKey, LinkedHashMap<String, Metric>>()
+        val appGroups = LinkedHashMap<String, LinkedHashMap<String, Metric>>()
         var firstTimestamp: Long? = null
         var lastTimestamp: Long? = null
         var recordsRead = 0
         fun metric(transport: String, vpn: Boolean, name: String): Metric {
             val group = groups.getOrPut(GroupKey(transport, vpn)) { LinkedHashMap() }
+            return group.getOrPut(name) { Metric() }
+        }
+        fun appMetric(uid: Int, transport: String, vpn: Boolean, name: String): Metric {
+            val key = "uid=$uid|$transport|vpn=$vpn"
+            val group = appGroups.getOrPut(key) { LinkedHashMap() }
             return group.getOrPut(name) { Metric() }
         }
 
@@ -64,6 +70,7 @@ object DiagnosticReportBuilder {
                 }
                 val transport = record.optString("transport", "unknown")
                 val vpn = record.optBoolean("vpn_active", false)
+                val foregroundUid = if (record.isNull("foreground_uid")) null else record.optInt("foreground_uid", -1).takeIf { it >= 0 }
                 when (type) {
                     "tcp_dns_probe" -> {
                         recordsRead++
@@ -71,6 +78,7 @@ object DiagnosticReportBuilder {
                             "tcp_google_443_ms", "dns_example_ms", "dns_cloudflare_ms")) {
                             val value = if (record.isNull(field)) null else record.optDouble(field)
                             metric(transport, vpn, field).add(value)
+                            if (foregroundUid != null) appMetric(foregroundUid, transport, vpn, field).add(value)
                         }
                     }
                     "tls_https_probe" -> {
@@ -79,18 +87,25 @@ object DiagnosticReportBuilder {
                         val tls = if (record.isNull("tls_cloudflare_handshake_ms")) null else record.optDouble("tls_cloudflare_handshake_ms")
                         metric(transport, vpn, "tls_tcp_connect_ms").add(tcp)
                         metric(transport, vpn, "tls_handshake_ms").add(tls)
+                        if (foregroundUid != null) {
+                            appMetric(foregroundUid, transport, vpn, "tls_tcp_connect_ms").add(tcp)
+                            appMetric(foregroundUid, transport, vpn, "tls_handshake_ms").add(tls)
+                        }
                         for (prefix in listOf("https_cloudflare", "https_google_204")) {
                             val timeField = "${prefix}_ms"
                             val statusField = "${prefix}_status"
                             val time = if (record.isNull(timeField)) null else record.optDouble(timeField)
                             val status = if (record.isNull(statusField)) -1 else record.optInt(statusField, -1)
                             metric(transport, vpn, "${prefix}_response_ms").add(time, time != null && status in 200..299)
+                            if (foregroundUid != null) appMetric(foregroundUid, transport, vpn, "${prefix}_response_ms")
+                                .add(time, time != null && status in 200..299)
                         }
                     }
                     "throughput_probe" -> {
                         recordsRead++
                         val value = if (record.isNull("download_kbps")) null else record.optDouble("download_kbps")
                         metric(transport, vpn, "download_kbps").add(value)
+                        if (foregroundUid != null) appMetric(foregroundUid, transport, vpn, "download_kbps").add(value)
                     }
                 }
             }
@@ -102,6 +117,13 @@ object DiagnosticReportBuilder {
             for ((name, value) in metrics) metricsJson.put(name, value.json())
             groupsJson.put(key.id(), metricsJson)
         }
+        val appGroupsJson = JSONObject()
+        for ((key, metrics) in appGroups) {
+            val metricsJson = JSONObject()
+            for ((name, value) in metrics) metricsJson.put(name, value.json())
+            appGroupsJson.put(key, metricsJson)
+        }
+
         val hypotheses = JSONArray()
         fun addHypothesis(code: String, confidence: String, finding: String) {
             hypotheses.put(JSONObject().put("code", code).put("confidence", confidence).put("finding", finding))
@@ -155,6 +177,7 @@ object DiagnosticReportBuilder {
             .put("last_record_epoch_ms", lastTimestamp ?: JSONObject.NULL)
             .put("probe_records", recordsRead)
             .put("groups", groupsJson)
+            .put("foreground_app_groups", appGroupsJson)
             .put("hypotheses", hypotheses)
             .put("interpretation_limit", "Correlations do not prove deliberate interference. Android network accounting and VPN underlying-route visibility are approximate.")
         val date = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
