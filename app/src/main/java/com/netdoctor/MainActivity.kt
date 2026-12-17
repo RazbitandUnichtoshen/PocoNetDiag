@@ -190,6 +190,22 @@ class MainActivity : Activity() {
                 if (dns != null) output.append(" · DNS ошибки ").append(String.format(java.util.Locale.US, "%.0f%%", dns.optDouble("failure_rate") * 100))
                 output.append("\n")
             }
+            val appGroups = report.optJSONObject("foreground_app_groups") ?: org.json.JSONObject()
+            if (appGroups.length() > 0) {
+                output.append("\nАКТИВНОСТЬ ПРИЛОЖЕНИЙ В МОМЕНТ ПРОБ:\n")
+                val appKeys = appGroups.keys()
+                while (appKeys.hasNext()) {
+                    val appKey = appKeys.next()
+                    val uid = appKey.substringAfter("uid=").substringBefore("|").toIntOrNull() ?: continue
+                    val metrics = appGroups.optJSONObject(appKey) ?: continue
+                    val speed = metrics.optJSONObject("download_kbps")
+                    val tcp = metrics.optJSONObject("tcp_cloudflare_443_ms")
+                    output.append(resolveUidLabel(uid)).append(" [").append(appKey.substringAfter("|")).append("]")
+                    if (speed != null && !speed.isNull("median")) output.append(" · DL ").append(String.format(java.util.Locale.US, "%.0f", speed.optDouble("median"))).append(" kbps")
+                    if (tcp != null) output.append(" · TCP ошибки ").append(String.format(java.util.Locale.US, "%.0f%%", tcp.optDouble("failure_rate") * 100))
+                    output.append("\n")
+                }
+            }
             reportSummary.text = output.toString()
         } catch (_: Exception) {
             reportSummary.text = "Не удалось прочитать последний отчёт."
