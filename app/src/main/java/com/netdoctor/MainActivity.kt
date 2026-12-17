@@ -2,6 +2,7 @@ package com.netdoctor
 
 import android.Manifest
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -16,6 +17,7 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import androidx.core.content.FileProvider
 import org.json.JSONArray
 import java.util.Date
 
@@ -51,6 +53,35 @@ class MainActivity : Activity() {
                     startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
                 } catch (_: Exception) {
                     status.text = "Не удалось открыть Usage Access. Найди NetDoctor в специальных разрешениях."
+                }
+            }
+        }
+        val exportLogs = Button(this).apply {
+            text = "ЭКСПОРТИРОВАТЬ ЛОГИ ДЛЯ АНАЛИЗА"
+            setOnClickListener {
+                try {
+                    val archive = DiagnosticExportManager.createArchive(this@MainActivity)
+                    val uri = FileProvider.getUriForFile(
+                        this@MainActivity,
+                        "${packageName}.fileprovider",
+                        archive
+                    )
+                    val sizeMb = archive.length() / (1024.0 * 1024.0)
+                    AlertDialog.Builder(this@MainActivity)
+                        .setTitle("Поделиться диагностикой?")
+                        .setMessage("Будет передан архив ${archive.name} (%.2f МБ). Внутри — до семи дней сетевых логов и отчётов. UID приложений включены для анализа, названия приложений не записываются. Никакой автоматической отправки нет.".format(sizeMb))
+                        .setNegativeButton("Отмена", null)
+                        .setPositiveButton("Продолжить") { _, _ ->
+                            val send = Intent(Intent.ACTION_SEND).apply {
+                                type = "application/zip"
+                                putExtra(Intent.EXTRA_STREAM, uri)
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            }
+                            startActivity(Intent.createChooser(send, "Передать архив NetDoctor"))
+                        }
+                        .show()
+                } catch (e: Exception) {
+                    status.text = "Не удалось создать архив: ${e.javaClass.simpleName}"
                 }
             }
         }
@@ -102,6 +133,11 @@ class MainActivity : Activity() {
             addView(trafficSummary)
             addView(TextView(this@MainActivity).apply { text = "Автоматический разбор причины:"; textSize = 16f })
             addView(reportSummary)
+            addView(exportLogs)
+            addView(TextView(this@MainActivity).apply {
+                text = "Экспорт — только по нажатию и после подтверждения. Текущий GitHub-репозиторий публичный, поэтому логи в него автоматически не отправляются."
+                textSize = 14f
+            })
         }
         setContentView(ScrollView(this).apply { addView(content) })
 
