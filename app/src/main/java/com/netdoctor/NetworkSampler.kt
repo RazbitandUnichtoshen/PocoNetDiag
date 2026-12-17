@@ -44,6 +44,7 @@ class NetworkSampler(
         var lastSessionId: String? = null
         var transitionReason = "initial_baseline"
         var nextEnvironmentAt = started
+        var throughputEndpointIndex = 0
 
         while (SystemClock.elapsedRealtime() - started < durationMillis) {
             val elapsed = SystemClock.elapsedRealtime()
@@ -205,7 +206,9 @@ class NetworkSampler(
                     val probeSession = session
                     launch(Dispatchers.IO) {
                         try {
-                            val result = throughputProbe(MAX_THROUGHPUT_BYTES)
+                            val endpoint = THROUGHPUT_ENDPOINTS[throughputEndpointIndex % THROUGHPUT_ENDPOINTS.size]
+                            throughputEndpointIndex++
+                            val result = throughputProbe(MAX_THROUGHPUT_BYTES, endpoint.second)
                             log.append(JSONObject()
                                 .put("record_type", "throughput_probe")
                                 .put("timestamp_epoch_ms", System.currentTimeMillis())
@@ -224,7 +227,7 @@ class NetworkSampler(
                                 .put("target_bytes", MAX_THROUGHPUT_BYTES)
                                 .put("transfer_state", result?.state ?: "connection_failed")
                                 .put("transfer_error", result?.error ?: JSONObject.NULL)
-                                .put("endpoint", "speed.cloudflare.com"))
+                                .put("endpoint", endpoint.first))
                             lastProbeSummary = "DL=${result?.kbps?.let { String.format(java.util.Locale.US, "%.0f", it) } ?: "×"} kbps"
                         } catch (e: Exception) {
                             log.append(errorRecord("throughput", e))
@@ -327,9 +330,9 @@ class NetworkSampler(
     )
 
     /** Retain partial bytes on timeout; a 16 KiB plateau alone is not proof of DPI. */
-    private fun throughputProbe(maxBytes: Long): ThroughputResult? {
+    private fun throughputProbe(maxBytes: Long, endpointUrl: String): ThroughputResult? {
         val connection = try {
-            (URL("https://speed.cloudflare.com/__down?bytes=$maxBytes").openConnection() as HttpsURLConnection).apply {
+            (URL("$endpointUrl$maxBytes").openConnection() as HttpsURLConnection).apply {
                 connectTimeout = 5000
                 readTimeout = 8000
                 requestMethod = "GET"
@@ -386,5 +389,10 @@ class NetworkSampler(
         private const val TRANSITION_BURST_DURATION_MS = 70_000L
         private const val TRANSITION_BURST_INTERVAL_MS = 10_000L
         private const val MAX_THROUGHPUT_BYTES = 256L * 1024L
+        // Alternate independent providers: one probe per interval keeps data use bounded.
+        private val THROUGHPUT_ENDPOINTS = listOf(
+            "cloudflare" to "https://speed.cloudflare.com/__down?bytes=",
+            "httpbin" to "https://httpbin.org/bytes/"
+        )
     }
 }
