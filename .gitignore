@@ -1,0 +1,26 @@
+# Gradle / Android build output
+.gradle/
+**/build/
+local.properties
+*.iml
+.idea/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Generated Android packages
+*.apk
+*.aab
+
+# Local diagnostics and exports — never commit device data
+*.jsonl
+diagnostics/
+logs/
+exports/
+
+# Credentials and signing material
+.env
+.env.*
+*.jks
+*.keystore
+keystore.properties
