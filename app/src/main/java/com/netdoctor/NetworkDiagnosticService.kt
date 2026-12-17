@@ -15,19 +15,25 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
 
 /** User-started foreground session so Android is less likely to stop sampling in background. */
 class NetworkDiagnosticService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private lateinit var tracker: NetworkSessionTracker
     private lateinit var log: DiagnosticLog
+    private lateinit var appTrafficSampler: AppTrafficSampler
     private var lastNotificationAt = 0L
+    private var lastAppTrafficAt = 0L
+    private var appTrafficUnavailableLogged = false
 
     override fun onCreate() {
         super.onCreate()
         createNotificationChannel()
         log = DiagnosticLog(this)
         tracker = NetworkSessionTracker(this) { event -> log.append(event) }
+        appTrafficSampler = AppTrafficSampler(this)
         tracker.start()
     }
 
@@ -43,11 +49,15 @@ class NetworkDiagnosticService : Service() {
                         getSystemService(NotificationManager::class.java)
                             .notify(NOTIFICATION_ID, buildNotification(sample))
                     }
+                    if (now - lastAppTrafficAt >= APP_TRAFFIC_INTERVAL_MS) {
+                        lastAppTrafficAt = now
+                        recordAppTrafficWindow()
+                    }
                 }
             } catch (_: CancellationException) {
                 // User stopped the service.
             } catch (e: Exception) {
-                log.append(org.json.JSONObject()
+                log.append(JSONObject()
                     .put("record_type", "service_error")
                     .put("timestamp_epoch_ms", System.currentTimeMillis())
                     .put("error", e.javaClass.simpleName))
@@ -56,6 +66,42 @@ class NetworkDiagnosticService : Service() {
             }
         }
         return START_NOT_STICKY
+    }
+
+    private fun recordAppTrafficWindow() {
+        val result = appTrafficSampler.sample()
+        if (!result.available) {
+            if (!appTrafficUnavailableLogged) {
+                log.append(JSONObject()
+                    .put("record_type", "app_traffic_status")
+                    .put("timestamp_epoch_ms", System.currentTimeMillis())
+                    .put("available", false)
+                    .put("reason", result.reason ?: "unknown"))
+                appTrafficUnavailableLogged = true
+            }
+            return
+        }
+        appTrafficUnavailableLogged = false
+        log.append(JSONObject()
+            .put("record_type", "app_traffic_window")
+            .put("timestamp_epoch_ms", System.currentTimeMillis())
+            .put("window_start_epoch_ms", result.windowStartMs)
+            .put("window_end_epoch_ms", result.windowEndMs)
+            .put("window_duration_ms", result.windowEndMs - result.windowStartMs)
+            .put("accounting_note", "rolling_window_totals_not_interval_deltas")
+            .put("wifi_by_uid", result.wifi.toJsonArray())
+            .put("mobile_by_uid", result.mobile.toJsonArray()))
+    }
+
+    private fun List<AppTrafficSampler.UidTraffic>.toJsonArray(): JSONArray {
+        val array = JSONArray()
+        forEach { item ->
+            array.put(JSONObject()
+                .put("uid", item.uid)
+                .put("rx_bytes", item.rxBytes)
+                .put("tx_bytes", item.txBytes))
+        }
+        return array
     }
 
     override fun onDestroy() {
@@ -97,6 +143,7 @@ class NetworkDiagnosticService : Service() {
     companion object {
         const val EXTRA_DURATION_MS = "duration_ms"
         const val DEFAULT_DURATION_MS = 10 * 60 * 1000L
+        private const val APP_TRAFFIC_INTERVAL_MS = 60_000L
         private const val CHANNEL_ID = "netdoctor_diagnostics"
         private const val NOTIFICATION_ID = 4102
 
