@@ -90,3 +90,13 @@ The app can build a ZIP containing up to seven daily JSONL logs and summary JSON
 - The throughput probe records HTTP status, content length, bytes received, timeout/early EOF and flags an exact 16,384-byte read-timeout plateau. Two or more repeats in the same transport/VPN group raise a candidate finding; this is not proof of DPI or operator intent.
 - Compare the same physical network with VPN OFF and ON, then repeat on Wi-Fi. A strong result is a repeated plateau only on MTS, with normal transfer on Wi-Fi or another mobile network. A single Cloudflare endpoint is not enough to identify the cause; confirm with an independent HTTPS download endpoint before making a claim.
 - To compare locations inside a building, keep the phone in the same orientation and run the same 5–10 minute sequence at each location. Note the time and location label manually (e.g. "work floor" / "lunch area"); do not record GPS.
+
+
+## Commute / route observation (no GPS)
+- Start the full diagnostic session 5–10 minutes before leaving and keep it running through the entire trip. Confirm the persistent NetDoctor notification remains visible.
+- Do not toggle airplane mode, mobile data, VPN, or change the Sota server during the observation. Keep Sota on the same server/protocol so the route is the main changing condition.
+- NetDoctor records one-second network/VPN samples, network-session transitions, TCP/DNS probes every 10 seconds, TLS/HTTPS probes every 30 seconds, and bounded throughput checks. This is enough to align failures with approximate clock times and detected network handovers.
+- The app deliberately does not collect GPS or cell-tower identifiers. For route analysis, note departure time and approximate times/landmarks where data stops working and where it returns. Use broad labels such as "station", "bridge", or "near home"; do not add exact home address.
+- Keep the screen on only if HyperOS otherwise kills the service; disable battery restrictions for NetDoctor and Sota Connect before the run. A persistent notification is not proof that every scheduled probe completed, so check the export for skipped probes and sampling gaps.
+- On a later trip, repeat the same route with the same VPN server. Compare timestamps, cellular session changes, signal reports, DNS/TCP/TLS/HTTPS failures and throughput. A recurring time/route pattern is a candidate location-dependent issue, not proof of operator filtering.
+- Do not perform speed tests manually while driving. Start/stop the app only when safely stationary; let background diagnostics run unattended.
