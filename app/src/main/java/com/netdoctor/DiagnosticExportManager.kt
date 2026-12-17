@@ -13,7 +13,10 @@ import java.util.zip.ZipOutputStream
 
 /** Builds a local archive for explicit sharing; never uploads automatically. */
 object DiagnosticExportManager {
-    fun createArchive(context: Context): File {
+    fun createArchive(context: Context): File =
+        DiagnosticLog.withWriteLock { createArchiveLocked(context) }
+
+    private fun createArchiveLocked(context: Context): File {
         val source = File(context.filesDir, "diagnostics")
         val logFiles = source.listFiles()
             ?.filter { it.isFile && it.name.startsWith("netdoctor-") && it.name.endsWith(".jsonl") }
