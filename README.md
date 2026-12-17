@@ -9,7 +9,7 @@ Private project for diagnosing mobile-network and VPN instability on Android (in
 - Export a privacy-filtered diagnostic bundle to this private GitHub repository only after the user presses **Upload logs**.
 
 ## Important limits
-Android does not let an ordinary app inspect another VPN app's encrypted tunnel internals. NetDoctor measures end-to-end reachability and latency from the device. Per-app network attribution is restricted by Android; any optional Usage Access integration must be explicit, transparent and limited to aggregate app-usage timestamps/bytes. No packet payload capture, TLS interception, root access, or covert monitoring.
+Android does not let an ordinary app inspect another VPN app's encrypted tunnel internals. NetDoctor measures end-to-end reachability and latency from the device. Per-app network attribution is restricted by Android; optional Usage Access integration is explicit and user-controlled. No packet payload capture, TLS interception, root access, or covert monitoring.
 
 A correlation between an app being active and VPN degradation is not proof that the app intentionally interferes with VPN. The test protocol uses repeated A/B/A runs and controls for signal strength, server, time and background load.
 
@@ -21,7 +21,9 @@ A correlation between an app being active and VPN degradation is not proof that 
 
 ## Privacy and upload
 - No passwords, VPN credentials, message contents, browsing history, full installed-app inventory, or packet payloads.
-- App-activity recording is opt-in and user-selected.
+- App-traffic accounting is optional and requires the user to grant Android Usage Access in system settings.
+- Current app-traffic records contain UID and byte totals only; package names and destinations are not written.
+- App byte values are rolling 15-minute window totals, sampled once per minute. They are not per-minute deltas and may lag or be unavailable on HyperOS.
 - Upload is manual, never automatic in the background.
 - GitHub credentials must be stored using Android Keystore-backed encrypted storage; never commit a token into source code, logs, or this repository.
 - Before upload, show the user a preview of included fields and allow redaction.
@@ -29,6 +31,7 @@ A correlation between an app being active and VPN degradation is not proof that 
 ## Current implementation status
 - Implemented: network session events that separate Wi-Fi, cellular and other transports; VPN connect/disconnect events; private JSONL logging; 10 / 30 / 60 minute user-started foreground test sessions.
 - Implemented probes: TCP connect to Cloudflare HTTPS, TCP reachability to Google's DNS service, and system DNS resolution timing, sampled every 10 seconds with lightweight per-second records.
+- Implemented (experimental): optional per-UID byte accounting through NetworkStatsManager after Usage Access is granted. Wi-Fi and mobile templates are queried separately; records are explicitly marked as rolling 15-minute window totals. No app labels or package names are exported.
 - Network transitions and VPN state are recorded with timestamps and session IDs. Opaque Android network handles, SSIDs, BSSIDs and location are not exported.
-- Not implemented yet: per-app byte accounting, daily summary UI, throughput tests, TLS/HTTPS timing, GitHub upload, and signal-strength history.
-- Build status: GitHub Actions runs currently fail before any job steps start; APK compilation has not yet been verified. Do not treat this repository state as a tested APK.
+- Not implemented yet: daily summary UI, throughput tests, TLS/HTTPS timing, GitHub upload, signal-strength history, and controlled app-impact experiment UI.
+- Build status: APK compilation has not yet been verified. Do not treat this repository state as a tested APK.
