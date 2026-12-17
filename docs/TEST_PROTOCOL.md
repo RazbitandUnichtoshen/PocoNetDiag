@@ -72,3 +72,6 @@ On POCO/HyperOS set NetDoctor battery use to No restrictions in app settings; en
 NetDoctor cannot safely toggle a third-party VPN. Start the test, then manually perform VPN OFF for at least 5 minutes, VPN ON for at least 10 minutes, then OFF for at least 5 minutes. Repeat at least twice and repeat separately on Wi-Fi and cellular. Keep phone position, VPN server/protocol and test endpoints constant within each sequence.
 
 Patterns: IP TCP success with DNS failures suggests DNS; TCP success with TLS failures suggests TLS/protocol; TLS success with HTTP failures suggests HTTP/endpoint; cellular-only failures suggest mobile bearer/radio; VPN-only degradation on the same transport suggests the VPN path/server/protocol. App foreground activity and UID byte growth are correlations only, not proof of intent.
+
+
+Transition-triggered throughput: after VPN or physical-network changes, collect up to seven 256 KiB HTTPS samples at 10-second intervals for 70 seconds. This is specifically intended to capture speed decay during the first 30 seconds; each burst may transfer up to about 1.75 MiB.
