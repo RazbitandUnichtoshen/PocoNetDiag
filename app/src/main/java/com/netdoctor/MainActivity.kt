@@ -55,7 +55,7 @@ class MainActivity : Activity() {
             text = "Включить наблюдение на весь день"
             setOnClickListener {
                 DailyObservationScheduler.start(this@MainActivity)
-                status.text = "Дневное наблюдение включено: первый замер сейчас, далее примерно раз в 15 минут."
+                status.text = "Дневное наблюдение включено: первый замер поставлен в очередь, далее примерно раз в 15 минут."
             }
         }
         val stopDaily = Button(this).apply {
@@ -74,7 +74,7 @@ class MainActivity : Activity() {
             })
             addView(status)
             addView(TextView(this@MainActivity).apply {
-                text = "Подробный тест пишет секундные записи и проверяет TCP/DNS примерно раз в 10 секунд. Wi-Fi и мобильная сеть разделяются; VPN и смены сети фиксируются."
+                text = "Подробный тест пишет секундные записи, проверяет TCP/DNS раз в 10 секунд и TLS/HTTPS раз в 30 секунд. Wi-Fi и мобильная сеть разделяются; VPN и смены сети фиксируются."
                 textSize = 14f
             })
             starts.forEach { addView(it) }
