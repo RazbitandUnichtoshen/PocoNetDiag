@@ -41,7 +41,7 @@ These are hypotheses, not proof of censorship or deliberate app interference. St
 - A partial wake lock helps keep sampling active while the screen is off, but cannot bypass all power-management or network restrictions.
 
 ## Build status
-Source changes are committed, but APK compilation and real POCO X6 Pro/HyperOS background behavior have not yet been verified. The Android debug workflow is configured for manual dispatch and pushes to `main`. The connected GitHub integration can commit source changes but does not expose a workflow-dispatch action; pushes made by the integration may not start Actions runs automatically.
+A debug APK was successfully compiled by GitHub Actions on 2026-12-17 from commit `d4496fa881121cc7d09585307bc85ee5302343f4`. The APK is available as the `NetDoctor-debug` artifact from that workflow run. Compilation is verified; installation and real POCO X6 Pro/HyperOS behavior are not yet device-verified. The Android debug workflow is manual-only to avoid consuming build quota on routine commits.
 
 ## User-controlled export
 The app can build a ZIP containing up to seven daily JSONL logs and summary JSON files, show a confirmation prompt, and open the Android share sheet. UID values are included for app correlation; package names and labels are not stored. There is no automatic upload. The current GitHub repository is public, so raw device logs must not be committed here. A private-repository uploader is not implemented.
