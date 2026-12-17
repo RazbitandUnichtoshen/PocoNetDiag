@@ -24,6 +24,10 @@ The service uses START_STICKY and a saved wall-clock deadline, so ordinary proce
 - Separate network sessions for Wi-Fi and cellular. If Android reports multiple underlying VPN transports, they are labelled multiple instead of blended into one physical network.
 
 ## Automatic analysis
+
+- The throughput probe records HTTP status, content length, partial bytes, read timeout and early EOF. It flags repeated stalls at exactly 16,384 bytes as a diagnostic signature, not proof of DPI.
+- System DNS timings use Android's resolver and may benefit from OS caching; they are not guaranteed uncached wire-level DNS measurements.
+- The 16 KiB signature is currently checked against one Cloudflare download endpoint only. Compare VPN ON/OFF, Wi-Fi/mobile and an independent endpoint before attributing it to the operator or filtering.
 A local JSON summary groups probes by transport and VPN state, calculates success/failure rates, median and p95 timings, and throughput medians. It also groups measurements by foreground app UID. With at least three throughput samples tagged to one foreground UID and five comparison samples for the same transport/VPN state, it can flag a weak app-activity correlation. This is not proof that the app caused the slowdown. Heuristics also flag possible DNS, TCP, TLS, HTTPS and VPN-path failure layers.
 
 These are hypotheses, not proof of censorship or deliberate app interference. Strong conclusions require repeated VPN OFF → ON → OFF comparisons on the same transport, then separate repeats on Wi-Fi and cellular.
