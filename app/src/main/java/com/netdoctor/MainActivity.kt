@@ -13,17 +13,26 @@ class MainActivity : Activity() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private lateinit var status: TextView
     private lateinit var output: TextView
-    private lateinit var start: Button
+    private lateinit var start10: Button
+    private lateinit var start30: Button
+    private lateinit var start60: Button
     private lateinit var stop: Button
     private var job: Job? = null
-    private val sampler by lazy { NetworkSampler(this) }
+    private lateinit var tracker: NetworkSessionTracker
+    private lateinit var log: DiagnosticLog
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        status = TextView(this).apply { textSize = 18f; text = "Ожидание диагностики" }
+        log = DiagnosticLog(this)
+        tracker = NetworkSessionTracker(this) { event -> log.append(event) }
+        tracker.start()
+
+        status = TextView(this).apply { textSize = 17f; text = "Наблюдение за сетью включено" }
         output = TextView(this).apply { textSize = 13f; setPadding(0, 16, 0, 16) }
-        start = Button(this).apply { text = "Начать тест · 10 минут" }
-        stop = Button(this).apply { text = "Остановить"; isEnabled = false }
+        start10 = Button(this).apply { text = "Тест · 10 минут" }
+        start30 = Button(this).apply { text = "Тест · 30 минут" }
+        start60 = Button(this).apply { text = "Тест · 60 минут" }
+        stop = Button(this).apply { text = "Остановить тест"; isEnabled = false }
 
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -32,43 +41,53 @@ class MainActivity : Activity() {
                 text = "NetDoctor"; textSize = 26f; gravity = Gravity.CENTER
             })
             addView(status)
-            addView(start)
-            addView(stop)
+            addView(TextView(this@MainActivity).apply {
+                text = "Wi-Fi и мобильная сеть записываются раздельно. Переключения и VPN-события сохраняются в журнал."
+                textSize = 14f
+            })
+            addView(start10); addView(start30); addView(start60); addView(stop)
             addView(output)
         }
         setContentView(ScrollView(this).apply { addView(content) })
 
-        start.setOnClickListener { beginTest() }
-        stop.setOnClickListener { stopTest() }
+        start10.setOnClickListener { beginTest(10) }
+        start30.setOnClickListener { beginTest(30) }
+        start60.setOnClickListener { beginTest(60) }
+        stop.setOnClickListener { job?.cancel() }
     }
 
-    private fun beginTest() {
+    private fun beginTest(minutes: Int) {
         if (job?.isActive == true) return
-        start.isEnabled = false
+        setStartEnabled(false)
         stop.isEnabled = true
         output.text = ""
-        status.text = "Идёт наблюдение… Не закрывайте приложение."
+        status.text = "Тест $minutes мин. Запись раздельно по типам сети."
         job = scope.launch {
             try {
-                sampler.run(durationMillis = 10 * 60 * 1000L) { line ->
+                NetworkSampler(this@MainActivity, tracker, log).run(minutes * 60_000L) { line ->
                     output.append(line + "\n")
                 }
-                status.text = "Тест завершён. Экспорт пока не настроен."
+                status.text = "Тест завершён. Журнал сохранён локально."
             } catch (e: CancellationException) {
-                status.text = "Тест остановлен."
+                status.text = "Тест остановлен. Журнал сохранён локально."
                 throw e
             } catch (e: Exception) {
                 status.text = "Ошибка: ${e.javaClass.simpleName}: ${e.message}"
             } finally {
-                start.isEnabled = true
+                setStartEnabled(true)
                 stop.isEnabled = false
             }
         }
     }
 
-    private fun stopTest() { job?.cancel() }
+    private fun setStartEnabled(enabled: Boolean) {
+        start10.isEnabled = enabled
+        start30.isEnabled = enabled
+        start60.isEnabled = enabled
+    }
 
     override fun onDestroy() {
+        tracker.stop()
         scope.cancel()
         super.onDestroy()
     }
