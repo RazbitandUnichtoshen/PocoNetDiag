@@ -40,7 +40,7 @@ object DiagnosticReportBuilder {
     }
 
     fun buildAndSave(context: Context): File? =
-        DiagnosticLog.withWriteLock { buildAndSaveLocked(context) }
+        synchronized(REPORT_LOCK) { buildAndSaveLocked(context) }
 
     private fun buildAndSaveLocked(context: Context): File? {
         val directory = File(context.filesDir, "diagnostics")
@@ -230,8 +230,9 @@ object DiagnosticReportBuilder {
     }
 
     private const val MAX_DAYS_TO_ANALYZE = 7
+    private val REPORT_LOCK = Any()
 
-    fun latestSummary(context: Context): String? = DiagnosticLog.withWriteLock {
+    fun latestSummary(context: Context): String? = synchronized(REPORT_LOCK) {
         val directory = File(context.filesDir, "diagnostics")
         val file = directory.listFiles()
             ?.filter { it.isFile && it.name.startsWith("diagnostic-summary-") && it.name.endsWith(".json") }
