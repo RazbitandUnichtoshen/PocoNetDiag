@@ -14,7 +14,7 @@ Android does not let an ordinary app inspect another VPN app's encrypted tunnel 
 A correlation between an app being active and VPN degradation is not proof that the app intentionally interferes with VPN. The test protocol uses repeated A/B/A runs and controls for signal strength, server, time and background load.
 
 ## Test modes
-1. **Focused test:** 10 / 30 / 60 minutes; lightweight records every second; TCP/DNS probes every 10 seconds.
+1. **Focused test:** 10 / 30 / 60 minutes; lightweight records every second; TCP/DNS probes every 10 seconds; TLS handshake and HTTPS status probe every 30 seconds.
 2. **Daily observation:** one immediate snapshot followed by best-effort WorkManager snapshots approximately every 15 minutes. Android may delay or skip jobs; this is not continuous monitoring and may miss brief network switches.
 3. **App traffic:** optional per-UID byte totals split by Wi-Fi/mobile network types, when supported by Android and the device firmware.
 4. **VPN comparison:** manual VPN on/off phases on the same physical network.
@@ -30,12 +30,12 @@ A correlation between an app being active and VPN degradation is not proof that 
 
 ## Current implementation status
 - Implemented: network session events that separate Wi-Fi, cellular and other transports; VPN connect/disconnect events; private app-storage JSONL logging; 10 / 30 / 60 minute user-started foreground test sessions.
-- Implemented probes: TCP connect to Cloudflare HTTPS, TCP reachability to Google's DNS service, and system DNS resolution timing. Lightweight records are sampled once per second; reachability probes run every 10 seconds.
+- Implemented probes: TCP connect to Cloudflare HTTPS and Google DNS TCP/53 plus system DNS resolution every 10 seconds; TLS handshake to Cloudflare and HTTPS GET/status to Google's 204 endpoint every 30 seconds. Probe jobs run separately so they do not block the once-per-second sample loop.
 - Implemented (experimental): optional per-UID byte accounting through NetworkStatsManager after Usage Access is granted. Wi-Fi and mobile network types are queried separately.
 - Implemented: local top-consumer view resolving app labels on-device from observed UIDs. Package names and labels are not included in JSONL records.
 - Implemented: best-effort daily snapshots through WorkManager, including VPN/transport state, a TCP probe, and day-to-date per-UID traffic totals when Usage Access is available. Transport changes are detected only between snapshots.
 - When Android cannot identify the physical route under VPN, the session is labelled unknown rather than guessed.
-- Not implemented yet: daily charts/report, throughput tests, TLS/HTTPS timing, GitHub upload, signal-strength history, and controlled app-impact experiment UI.
+- Not implemented yet: daily charts/report, throughput tests, GitHub upload, signal-strength history, and controlled app-impact experiment UI.
 - Build status: APK compilation has not yet been verified. Do not treat this repository state as a tested APK.
 
 ## Android runtime constraints
