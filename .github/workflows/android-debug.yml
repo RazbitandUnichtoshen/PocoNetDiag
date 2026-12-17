@@ -1,6 +1,10 @@
 name: Android debug APK
 on:
   workflow_dispatch:
+  # Explicit one-file trigger for builds when the connector cannot dispatch workflows.
+  push:
+    paths:
+      - '.build-now'
 
 jobs:
   build:
