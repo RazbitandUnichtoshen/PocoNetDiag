@@ -107,8 +107,8 @@ class MainActivity : Activity() {
 
         start.setOnClickListener {
             requestNotificationPermissionIfNeeded()
-            DailyObservationScheduler.start(this)
             try {
+                DailyObservationScheduler.start(this)
                 NetworkDiagnosticService.start(this)
                 status.text = "Полная диагностика запущена. Можно свернуть приложение."
                 start.isEnabled = false
