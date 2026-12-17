@@ -219,12 +219,22 @@ class MainActivity : Activity() {
                 val key = keys.next()
                 val metrics = groups.optJSONObject(key) ?: continue
                 val speed = metrics.optJSONObject("download_kbps")
+                val cloudflare = metrics.optJSONObject("download_cloudflare_kbps")
+                val httpbin = metrics.optJSONObject("download_httpbin_kbps")
                 val early = metrics.optJSONObject("vpn_transition_initial_kbps")
                 val late = metrics.optJSONObject("vpn_transition_late_kbps")
                 val tcp = metrics.optJSONObject("tcp_cloudflare_443_ms")
                 val dns = metrics.optJSONObject("dns_example_ms")
                 output.append(key)
                 if (speed != null && !speed.isNull("median")) output.append(" · DL медиана ").append(String.format(java.util.Locale.US, "%.0f", speed.optDouble("median"))).append(" kbps")
+                if (cloudflare != null) {
+                    output.append(" · CF ").append(if (cloudflare.isNull("median")) "нет" else String.format(java.util.Locale.US, "%.0f", cloudflare.optDouble("median")) + " kbps")
+                        .append(" (").append(cloudflare.optInt("successes")).append("/").append(cloudflare.optInt("attempts")).append(")")
+                }
+                if (httpbin != null) {
+                    output.append(" · HTTPBin ").append(if (httpbin.isNull("median")) "нет" else String.format(java.util.Locale.US, "%.0f", httpbin.optDouble("median")) + " kbps")
+                        .append(" (").append(httpbin.optInt("successes")).append("/").append(httpbin.optInt("attempts")).append(")")
+                }
                 if (early != null && late != null && !early.isNull("median") && !late.isNull("median")) output.append(" · после VPN: старт ").append(String.format(java.util.Locale.US, "%.0f", early.optDouble("median"))).append(" → 30–70с ").append(String.format(java.util.Locale.US, "%.0f", late.optDouble("median"))).append(" kbps")
                 if (tcp != null) output.append(" · TCP ошибки ").append(String.format(java.util.Locale.US, "%.0f%%", tcp.optDouble("failure_rate") * 100))
                 if (dns != null) output.append(" · DNS ошибки ").append(String.format(java.util.Locale.US, "%.0f%%", dns.optDouble("failure_rate") * 100))
