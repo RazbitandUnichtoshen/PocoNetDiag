@@ -14,7 +14,6 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import org.json.JSONArray
-import org.json.JSONObject
 import java.util.Date
 
 class MainActivity : Activity() {
@@ -27,16 +26,30 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         status = TextView(this).apply { textSize = 17f; text = "Готов к диагностике" }
         trafficSummary = TextView(this).apply { textSize = 14f }
-        stop = Button(this).apply { text = "Остановить наблюдение"; isEnabled = false }
+        stop = Button(this).apply { text = "Остановить тест"; isEnabled = false }
 
         val options = listOf(10, 30, 60)
         starts = options.map { minutes ->
-            Button(this).apply { text = "Тест · $minutes минут" }
+            Button(this).apply { text = "Подробный тест · $minutes минут" }
         }
         val usageAccess = Button(this).apply {
             text = "Настроить учёт трафика приложений"
             setOnClickListener {
                 startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+            }
+        }
+        val startDaily = Button(this).apply {
+            text = "Включить наблюдение на весь день"
+            setOnClickListener {
+                DailyObservationScheduler.start(this@MainActivity)
+                status.text = "Дневное наблюдение включено: первый замер сейчас, далее примерно раз в 15 минут."
+            }
+        }
+        val stopDaily = Button(this).apply {
+            text = "Отключить дневное наблюдение"
+            setOnClickListener {
+                DailyObservationScheduler.stop(this@MainActivity)
+                status.text = "Дневное наблюдение остановлено."
             }
         }
 
@@ -48,21 +61,27 @@ class MainActivity : Activity() {
             })
             addView(status)
             addView(TextView(this@MainActivity).apply {
-                text = "Сессии Wi-Fi и мобильной сети записываются отдельно. Переключения сети и VPN сохраняются как события. Тест продолжает работать с видимым уведомлением, когда приложение свернуто."
+                text = "Подробный тест пишет секундные записи и проверяет TCP/DNS примерно раз в 10 секунд. Wi-Fi и мобильная сеть разделяются; VPN и смены сети фиксируются."
                 textSize = 14f
             })
+            starts.forEach { addView(it) }
+            addView(stop)
             addView(TextView(this@MainActivity).apply {
-                text = "Необязательно: разрешение Usage Access позволяет читать системные счётчики трафика по UID отдельно для Wi-Fi и мобильной сети. NetDoctor не сохраняет названия приложений и адреса соединений в логи. На некоторых прошивках статистика может быть недоступна."
+                text = "Дневной режим работает иначе: WorkManager делает короткие замеры примерно раз в 15 минут. Android может задерживать их в режиме энергосбережения; быстрые переключения между замерами могут быть пропущены."
+                textSize = 14f
+            })
+            addView(startDaily)
+            addView(stopDaily)
+            addView(TextView(this@MainActivity).apply {
+                text = "Необязательно: Usage Access позволяет читать системные счётчики трафика по UID отдельно для Wi-Fi и мобильной сети. Названия приложений показываются только локально; в логи пишутся UID и байты. На некоторых прошивках статистика может быть недоступна."
                 textSize = 14f
             })
             addView(usageAccess)
             addView(TextView(this@MainActivity).apply {
-                text = "Последние данные по приложениям (названия отображаются только на телефоне):"
+                text = "Последние данные по приложениям:"
                 textSize = 16f
             })
             addView(trafficSummary)
-            starts.forEach { addView(it) }
-            addView(stop)
         }
         setContentView(ScrollView(this).apply { addView(content) })
 
@@ -71,14 +90,14 @@ class MainActivity : Activity() {
                 val minutes = options[index]
                 requestNotificationPermissionIfNeeded()
                 NetworkDiagnosticService.start(this, minutes * 60_000L)
-                status.text = "Запущен тест на $minutes минут. Сети учитываются раздельно."
+                status.text = "Запущен подробный тест на $minutes минут."
                 starts.forEach { it.isEnabled = false }
                 stop.isEnabled = true
             }
         }
         stop.setOnClickListener {
             stopService(Intent(this, NetworkDiagnosticService::class.java))
-            status.text = "Остановка запрошена."
+            status.text = "Остановка теста запрошена."
             starts.forEach { it.isEnabled = true }
             stop.isEnabled = false
         }
@@ -96,13 +115,19 @@ class MainActivity : Activity() {
         }
         val snapshot = AppTrafficSnapshotStore(this).load()
         if (snapshot == null) {
-            trafficSummary.text = "Данных пока нет. Запусти тест после выдачи Usage Access."
+            trafficSummary.text = "Данных пока нет. Включи дневной режим или запусти подробный тест."
             return
         }
-        val stamp = DateFormat.getDateFormat(this).format(Date(snapshot.optLong("timestamp_epoch_ms")))
-        val time = DateFormat.getTimeFormat(this).format(Date(snapshot.optLong("timestamp_epoch_ms")))
+        val timestamp = snapshot.optLong("timestamp_epoch_ms")
+        val stamp = DateFormat.getDateFormat(this).format(Date(timestamp))
+        val time = DateFormat.getTimeFormat(this).format(Date(timestamp))
         val output = StringBuilder("Обновлено: $stamp $time\n")
-        output.append("Окно: последние 15 минут по запросу Android; фактическая точность зависит от системных интервалов.\n\n")
+        val note = snapshot.optString("accounting_note")
+        if (note == "day_to_date_totals_not_interval_deltas") {
+            output.append("С начала дня по данным Android. Системные интервалы могут быть крупнее 15 минут.\n\n")
+        } else {
+            output.append("Запрошено за последние 15 минут; точность зависит от системных интервалов.\n\n")
+        }
         output.append("МОБИЛЬНАЯ СЕТЬ\n")
         appendTopUids(output, snapshot.optJSONArray("mobile_by_uid"))
         output.append("\nWI-FI\n")
