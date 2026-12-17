@@ -4,15 +4,14 @@
 Determine whether VPN degradation is associated with mobile-network conditions, VPN path/server behavior, Android power management, or activity from a selected app. This protocol is observational and does not assume malicious intent.
 
 ## Sampling plan
-- Lightweight JSONL records: once per second, with monotonic and wall-clock timestamps.
-- Current reachability probes: TCP connect to two fixed endpoints and DNS resolution every 10 seconds. TLS, HTTPS status and throughput probes are planned but not yet implemented.
-- Record timeout, DNS failure and TCP connect failure separately.
-- Record network handovers and VPN state changes when Android exposes them.
-- Store raw samples locally; calculate rolling median, p95, jitter, timeout ratio and throughput trend in a later analysis layer.
-- Optional per-UID app traffic query: once per minute over a rolling 15-minute range. Android's internal accounting buckets may be much coarser, so these values are not exact per-minute deltas.
+- Focused test: lightweight JSONL records once per second, with monotonic and wall-clock timestamps.
+- Focused reachability probes: TCP connect to two fixed endpoints and DNS resolution every 10 seconds. TLS, HTTPS status and throughput probes are planned but not yet implemented.
+- Daily background mode: immediate WorkManager snapshot followed by best-effort snapshots approximately every 15 minutes. Android may delay jobs; brief transitions between snapshots can be missed.
+- Daily snapshots include current transport/VPN state, a TCP connect result and day-to-date per-UID counters if Usage Access is granted.
+- Optional per-UID app traffic in focused tests: query a rolling 15-minute range once per minute. Android's internal accounting buckets may be much coarser, so values are approximate and not exact minute deltas.
 
 ## Session durations
-Offer 10, 30 and 60 minute sessions. Default to 10 minutes and a conservative data budget. The user must explicitly start and stop each session.
+Offer 10, 30 and 60 minute focused sessions. Default to 10 minutes and a conservative data budget. The user must explicitly start and stop each session. Daily coarse observation is a separate user-controlled WorkManager schedule.
 
 ## A/B/A VPN comparison
 1. Keep location, mobile operator, device position and test targets constant.
@@ -48,7 +47,7 @@ Current implementation can report approximate per-UID byte totals by Wi-Fi/mobil
 - Treat Wi-Fi and cellular as independent test populations.
 - When Android reports a default-network or underlying physical transport transition, close the previous session and create a new session ID.
 - If VPN is the default route and Android exposes more than one possible physical network without identifying the underlying one, label the transport unknown rather than guessing.
-- Keep VPN connect/disconnect events inside the active transport session.
+- Daily mode detects transitions only between snapshots and must preserve that uncertainty.
 - Do not aggregate latency, loss or throughput across Wi-Fi and cellular.
 - If the transport changes during an app-impact A/B test, mark that test interrupted and restart the comparison on the new transport.
 - In the daily report, compare Wi-Fi and mobile results side by side and include the chronological transition timeline.
