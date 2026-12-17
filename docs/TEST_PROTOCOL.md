@@ -53,3 +53,22 @@ Current implementation can report approximate per-UID byte totals by Wi-Fi/mobil
 - Do not aggregate latency, loss or throughput across Wi-Fi and cellular.
 - If the transport changes during an app-impact A/B test, mark that test interrupted and restart the comparison on the new transport.
 - In the daily report, compare Wi-Fi and mobile results side by side and include the chronological transition timeline.
+
+
+## One-button full test
+Tap НАЧАТЬ ПОЛНУЮ ДИАГНОСТИКУ once. Detailed foreground sampling runs up to 5h30; best-effort WorkManager snapshots continue about every 15 minutes until ОСТАНОВИТЬ ВСЁ. Notification Stop also stops both modes. Usage Access is optional but needed for per-app byte totals and foreground UID correlation.
+
+On POCO/HyperOS set NetDoctor battery use to No restrictions in app settings; enable autostart if offered. This reduces OEM process killing but cannot guarantee uninterrupted execution.
+
+## Extended automatic sampling
+- Network/VPN state every second.
+- TCP and system DNS every 10 seconds.
+- TLS handshake and HTTPS response/status every 30 seconds.
+- Bounded 256 KiB throughput download every five minutes.
+- Optional per-UID bytes and foreground-app UID tagging with Usage Access.
+- Local report groups results by physical transport and VPN state and displays candidate failure layers.
+
+## Controlled VPN comparison
+NetDoctor cannot safely toggle a third-party VPN. Start the test, then manually perform VPN OFF for at least 5 minutes, VPN ON for at least 10 minutes, then OFF for at least 5 minutes. Repeat at least twice and repeat separately on Wi-Fi and cellular. Keep phone position, VPN server/protocol and test endpoints constant within each sequence.
+
+Patterns: IP TCP success with DNS failures suggests DNS; TCP success with TLS failures suggests TLS/protocol; TLS success with HTTP failures suggests HTTP/endpoint; cellular-only failures suggest mobile bearer/radio; VPN-only degradation on the same transport suggests the VPN path/server/protocol. App foreground activity and UID byte growth are correlations only, not proof of intent.
