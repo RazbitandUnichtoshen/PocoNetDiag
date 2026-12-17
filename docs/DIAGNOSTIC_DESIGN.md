@@ -31,7 +31,9 @@ Every sample belongs to a distinct network session. Never merge Wi-Fi and cellul
 Focused test:
 - Lightweight JSONL records once per second.
 - TCP connect to two fixed endpoints and DNS resolution every 10 seconds.
-- TLS, HTTPS status and throughput probes are planned but not yet implemented.
+- TLS handshake to a named TLS endpoint and HTTPS GET/status to a 204 endpoint every 30 seconds.
+- TLS and HTTPS probes run asynchronously and write separate result records, so slow handshakes do not block the one-second sampling loop.
+- Bounded download throughput probes are planned but not yet implemented.
 
 Daily observation:
 - WorkManager performs a short best-effort snapshot approximately every 15 minutes.
@@ -64,7 +66,7 @@ Daily observation:
 
 ### Focused foreground test
 - User-started 10 / 30 / 60 minute sessions with a visible ongoing notification.
-- One-second lightweight records and 10-second TCP/DNS probes.
+- One-second lightweight records, 10-second TCP/DNS probes and 30-second TLS/HTTPS probes.
 - If Android kills the process, mark the gap; do not fabricate continuity.
 
 ### Daily background observation
