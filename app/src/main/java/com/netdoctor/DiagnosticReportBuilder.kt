@@ -107,6 +107,12 @@ object DiagnosticReportBuilder {
                         val value = if (record.isNull("download_kbps")) null else record.optDouble("download_kbps")
                         metric(transport, vpn, "download_kbps").add(value)
                         if (foregroundUid != null) appMetric(foregroundUid, transport, vpn, "download_kbps").add(value)
+                        if (record.optString("probe_mode") == "transition_burst" &&
+                            record.optString("trigger_reason") == "vpn_state_changed" && value != null) {
+                            val since = record.optLong("elapsed_since_trigger_ms", -1L)
+                            if (since in 0..10_000L) metric(transport, vpn, "vpn_transition_initial_kbps").add(value)
+                            if (since >= 30_000L) metric(transport, vpn, "vpn_transition_late_kbps").add(value)
+                        }
                     }
                     "daily_snapshot" -> {
                         val tcpValue = if (record.isNull("tcp_cloudflare_443_ms")) null else record.optDouble("tcp_cloudflare_443_ms")
@@ -141,6 +147,17 @@ object DiagnosticReportBuilder {
             val dns = metrics["dns_example_ms"]
             val tls = metrics["tls_handshake_ms"]
             val https = metrics["https_cloudflare_response_ms"]
+            val burstInitial = metrics["vpn_transition_initial_kbps"]
+            val burstLate = metrics["vpn_transition_late_kbps"]
+            if (burstInitial != null && burstLate != null &&
+                burstInitial.attempts >= 2 && burstLate.attempts >= 2 &&
+                burstInitial.median() != null && burstLate.median() != null) {
+                val decay = burstLate.median()!! / burstInitial.median()!!.coerceAtLeast(1.0)
+                if (decay < 0.60) {
+                    addHypothesis("vpn_transition_decay", "suggestive",
+                        "После переключения VPN скорость в первые 10 секунд выше, чем через 30–70 секунд (поздняя/ранняя медиана=${String.format(Locale.US, "%.2f", decay)}). Это повторяемый кандидат на деградацию VPN-пути; сравнить с контрольными OFF-переходами и другим сервером.")
+                }
+            }
             if (dns != null && tcp != null && dns.attempts >= 3 && tcp.successes >= 3 && dns.failureRate() >= 0.5) {
                 addHypothesis("dns_layer", "suggestive",
                     "На ${key.transport} (VPN=${key.vpn}) системный DNS часто не отвечает, хотя TCP до IP доступен. Проверить DNS-резолвер/маршрут DNS.")
