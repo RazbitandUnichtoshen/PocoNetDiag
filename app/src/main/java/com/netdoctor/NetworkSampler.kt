@@ -139,7 +139,7 @@ class NetworkSampler(
                                 .put("https_cloudflare_status", httpsCloudflare?.second ?: JSONObject.NULL)
                                 .put("https_google_204_ms", httpsGoogle?.first ?: JSONObject.NULL)
                                 .put("https_google_status", httpsGoogle?.second ?: JSONObject.NULL))
-                            lastProbeSummary += " · TLS=${tls?.handshakeMs ?: "×"} ms · HTTP=${httpsGoogle?.second ?: "×"}"
+                            lastProbeSummary = "TLS=${tls?.handshakeMs ?: "×"} ms · HTTP=${httpsGoogle?.second ?: "×"}"
                         } catch (e: Exception) {
                             log.append(errorRecord("tls_https", e))
                         } finally {
@@ -168,7 +168,7 @@ class NetworkSampler(
                                 .put("duration_ms", result?.durationMs ?: JSONObject.NULL)
                                 .put("download_kbps", result?.kbps ?: JSONObject.NULL)
                                 .put("endpoint", "cloudflare_speed_test_256k"))
-                            lastProbeSummary += " · DL=${result?.kbps?.let { String.format(java.util.Locale.US, "%.0f", it) } ?: "×"} kbps"
+                            lastProbeSummary = "DL=${result?.kbps?.let { String.format(java.util.Locale.US, "%.0f", it) } ?: "×"} kbps"
                         } catch (e: Exception) {
                             log.append(errorRecord("throughput", e))
                         } finally {
