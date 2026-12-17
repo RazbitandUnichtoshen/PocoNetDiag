@@ -86,6 +86,7 @@ class DailyObservationWorker(
             }
             AppTrafficSnapshotStore(applicationContext).save(record)
             log.append(record)
+            DiagnosticReportBuilder.buildAndSave(applicationContext)
             Result.success()
         } catch (e: Exception) {
             try {
@@ -96,7 +97,7 @@ class DailyObservationWorker(
             } catch (_: Exception) {
                 // Keep WorkManager's failure handling independent from log-write failures.
             }
-            Result.success()
+            Result.retry()
         }
     }
 
