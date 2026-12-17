@@ -150,11 +150,12 @@ object DiagnosticReportBuilder {
             val burstInitial = metrics["vpn_transition_initial_kbps"]
             val burstLate = metrics["vpn_transition_late_kbps"]
             if (burstInitial != null && burstLate != null &&
-                burstInitial.attempts >= 2 && burstLate.attempts >= 2 &&
+                burstInitial.attempts >= 1 && burstLate.attempts >= 2 &&
                 burstInitial.median() != null && burstLate.median() != null) {
                 val decay = burstLate.median()!! / burstInitial.median()!!.coerceAtLeast(1.0)
                 if (decay < 0.60) {
-                    addHypothesis("vpn_transition_decay", "suggestive",
+                    val confidence = if (burstInitial.attempts >= 2 && burstLate.attempts >= 4) "suggestive" else "weak"
+                    addHypothesis("vpn_transition_decay", confidence,
                         "После переключения VPN скорость в первые 10 секунд выше, чем через 30–70 секунд (поздняя/ранняя медиана=${String.format(Locale.US, "%.2f", decay)}). Это повторяемый кандидат на деградацию VPN-пути; сравнить с контрольными OFF-переходами и другим сервером.")
                 }
             }
