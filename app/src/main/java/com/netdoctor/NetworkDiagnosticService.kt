@@ -3,6 +3,7 @@ package com.netdoctor
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
@@ -12,6 +13,7 @@ import android.os.SystemClock
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
@@ -19,7 +21,10 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.atomic.AtomicBoolean
 
-/** User-started foreground session so Android is less likely to stop sampling in background. */
+/**
+ * User-started foreground diagnostic session. Sticky restart is bounded by a persisted
+ * wall-clock deadline; periodic WorkManager snapshots remain as a lower-frequency fallback.
+ */
 class NetworkDiagnosticService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val appTrafficSampling = AtomicBoolean(false)
@@ -27,6 +32,8 @@ class NetworkDiagnosticService : Service() {
     private lateinit var log: DiagnosticLog
     private lateinit var appTrafficSampler: AppTrafficSampler
     private lateinit var appTrafficStore: AppTrafficSnapshotStore
+    private lateinit var foregroundApps: ForegroundAppSampler
+    private var samplingJob: Job? = null
     private var lastNotificationAt = 0L
     private var lastAppTrafficAt = 0L
     private var appTrafficUnavailableLogged = false
@@ -38,48 +45,95 @@ class NetworkDiagnosticService : Service() {
         tracker = NetworkSessionTracker(this) { event -> log.append(event) }
         appTrafficSampler = AppTrafficSampler(this)
         appTrafficStore = AppTrafficSnapshotStore(this)
+        foregroundApps = ForegroundAppSampler(this)
         tracker.start()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val duration = intent?.getLongExtra(EXTRA_DURATION_MS, DEFAULT_DURATION_MS) ?: DEFAULT_DURATION_MS
-        startForeground(NOTIFICATION_ID, buildNotification("Подготовка диагностики"))
-        scope.launch {
-            try {
-                NetworkSampler(this@NetworkDiagnosticService, tracker, log).run(duration) { sample ->
-                    val now = SystemClock.elapsedRealtime()
-                    if (now - lastNotificationAt >= 10_000L) {
-                        lastNotificationAt = now
-                        getSystemService(NotificationManager::class.java)
-                            .notify(NOTIFICATION_ID, buildNotification(sample))
-                    }
-                    if (now - lastAppTrafficAt >= APP_TRAFFIC_INTERVAL_MS) {
-                        lastAppTrafficAt = now
-                        // NetworkStatsManager queries can take seconds. Run them separately
-                        // so app-accounting work cannot create artificial gaps in probe timing.
-                        if (appTrafficSampling.compareAndSet(false, true)) {
-                            scope.launch {
-                                try {
-                                    recordAppTrafficWindow()
-                                } finally {
-                                    appTrafficSampling.set(false)
+        if (intent?.action == ACTION_STOP) {
+            log.append(JSONObject()
+                .put("record_type", "diagnostic_stopped")
+                .put("timestamp_epoch_ms", System.currentTimeMillis())
+                .put("reason", "user_request"))
+            clearDeadline()
+            samplingJob?.cancel()
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
+
+        val preferences = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val deadline = if (intent?.hasExtra(EXTRA_DURATION_MS) == true) {
+            (System.currentTimeMillis() + intent.getLongExtra(EXTRA_DURATION_MS, DEFAULT_DURATION_MS))
+                .also { preferences.edit().putLong(KEY_DEADLINE, it).apply() }
+        } else {
+            preferences.getLong(KEY_DEADLINE, 0L)
+        }
+
+        if (deadline <= System.currentTimeMillis()) {
+            clearDeadline()
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
+
+        startForeground(NOTIFICATION_ID, buildNotification("Полная диагностика работает"))
+        if (intent == null) {
+            log.append(JSONObject()
+                .put("record_type", "service_restarted")
+                .put("timestamp_epoch_ms", System.currentTimeMillis())
+                .put("reason", "sticky_restart_after_process_recreation"))
+        }
+
+        if (samplingJob?.isActive != true) {
+            val remaining = deadline - System.currentTimeMillis()
+            samplingJob = scope.launch {
+                val startedEpoch = System.currentTimeMillis()
+                log.append(JSONObject()
+                    .put("record_type", "diagnostic_started_or_resumed")
+                    .put("timestamp_epoch_ms", startedEpoch)
+                    .put("deadline_epoch_ms", deadline)
+                    .put("remaining_ms", remaining))
+                try {
+                    NetworkSampler(this@NetworkDiagnosticService, tracker, log, foregroundApps)
+                        .run(remaining) { sample ->
+                            val now = SystemClock.elapsedRealtime()
+                            if (now - lastNotificationAt >= NOTIFICATION_UPDATE_INTERVAL_MS) {
+                                lastNotificationAt = now
+                                getSystemService(NotificationManager::class.java)
+                                    .notify(NOTIFICATION_ID, buildNotification(sample))
+                            }
+                            if (now - lastAppTrafficAt >= APP_TRAFFIC_INTERVAL_MS) {
+                                lastAppTrafficAt = now
+                                if (appTrafficSampling.compareAndSet(false, true)) {
+                                    scope.launch {
+                                        try {
+                                            recordAppTrafficWindow()
+                                        } finally {
+                                            appTrafficSampling.set(false)
+                                        }
+                                    }
                                 }
                             }
                         }
-                    }
+                    log.append(JSONObject()
+                        .put("record_type", "diagnostic_finished")
+                        .put("timestamp_epoch_ms", System.currentTimeMillis())
+                        .put("reason", "planned_duration_reached"))
+                } catch (_: CancellationException) {
+                    // User stop or system timeout; the reason is recorded by the caller.
+                } catch (e: Exception) {
+                    log.append(JSONObject()
+                        .put("record_type", "service_error")
+                        .put("timestamp_epoch_ms", System.currentTimeMillis())
+                        .put("error", e.javaClass.simpleName))
+                } finally {
+                    clearDeadline()
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                    stopSelf()
                 }
-            } catch (_: CancellationException) {
-                // User stopped the service.
-            } catch (e: Exception) {
-                log.append(JSONObject()
-                    .put("record_type", "service_error")
-                    .put("timestamp_epoch_ms", System.currentTimeMillis())
-                    .put("error", e.javaClass.simpleName))
-            } finally {
-                stopSelf(startId)
             }
         }
-        return START_NOT_STICKY
+        return START_STICKY
     }
 
     private fun recordAppTrafficWindow() {
@@ -144,11 +198,21 @@ class NetworkDiagnosticService : Service() {
             log.append(JSONObject()
                 .put("record_type", "service_timeout")
                 .put("timestamp_epoch_ms", System.currentTimeMillis())
-                .put("foreground_service_type", fgsType))
+                .put("foreground_service_type", fgsType)
+                .put("fallback", "daily_workmanager_observation_remains_scheduled"))
         } finally {
-            // Android 15 requires a dataSync service to stop promptly at its time limit.
+            clearDeadline()
+            samplingJob?.cancel()
             stopSelf(startId)
         }
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        log.append(JSONObject()
+            .put("record_type", "task_removed")
+            .put("timestamp_epoch_ms", System.currentTimeMillis())
+            .put("service_policy", "continue_foreground_diagnostic"))
+        super.onTaskRemoved(rootIntent)
     }
 
     override fun onDestroy() {
@@ -159,46 +223,64 @@ class NetworkDiagnosticService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    private fun clearDeadline() {
+        getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().remove(KEY_DEADLINE).apply()
+    }
+
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
                 CHANNEL_ID, "NetDoctor diagnostics", NotificationManager.IMPORTANCE_LOW
-            ).apply { description = "Visible status while a network test is running" }
+            ).apply { description = "Visible status while a network diagnostic is running" }
             getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
         }
     }
 
     private fun buildNotification(text: String): Notification {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        val openApp = PendingIntent.getActivity(
+            this, 1, Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val stopService = PendingIntent.getService(
+            this, 2, Intent(this, NetworkDiagnosticService::class.java).setAction(ACTION_STOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             Notification.Builder(this, CHANNEL_ID)
-                .setContentTitle("NetDoctor · диагностика")
-                .setContentText(text.take(120))
-                .setSmallIcon(android.R.drawable.stat_sys_download_done)
-                .setOngoing(true)
-                .build()
         } else {
             @Suppress("DEPRECATION")
             Notification.Builder(this)
-                .setContentTitle("NetDoctor · диагностика")
-                .setContentText(text.take(120))
-                .setSmallIcon(android.R.drawable.stat_sys_download_done)
-                .setOngoing(true)
-                .build()
         }
+        return builder
+            .setContentTitle("NetDoctor · диагностика")
+            .setContentText(text.take(120))
+            .setSmallIcon(android.R.drawable.stat_sys_download_done)
+            .setContentIntent(openApp)
+            .setOngoing(true)
+            .addAction(android.R.drawable.ic_media_pause, "Остановить", stopService)
+            .build()
     }
 
     companion object {
         const val EXTRA_DURATION_MS = "duration_ms"
-        const val DEFAULT_DURATION_MS = 10 * 60 * 1000L
+        const val ACTION_STOP = "com.netdoctor.action.STOP_DIAGNOSTICS"
+        const val DEFAULT_DURATION_MS = 5L * 60L * 60L * 1000L + 30L * 60L * 1000L
         private const val APP_TRAFFIC_INTERVAL_MS = 60_000L
+        private const val NOTIFICATION_UPDATE_INTERVAL_MS = 10_000L
         private const val CHANNEL_ID = "netdoctor_diagnostics"
         private const val NOTIFICATION_ID = 4102
+        private const val PREFS_NAME = "netdoctor_diagnostic_state"
+        private const val KEY_DEADLINE = "active_until_epoch_ms"
 
-        fun start(context: Context, durationMs: Long) {
+        fun start(context: Context, durationMs: Long = DEFAULT_DURATION_MS) {
             val intent = Intent(context, NetworkDiagnosticService::class.java)
                 .putExtra(EXTRA_DURATION_MS, durationMs)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(intent)
             else context.startService(intent)
+        }
+
+        fun stop(context: Context) {
+            context.startService(Intent(context, NetworkDiagnosticService::class.java).setAction(ACTION_STOP))
         }
     }
 }
