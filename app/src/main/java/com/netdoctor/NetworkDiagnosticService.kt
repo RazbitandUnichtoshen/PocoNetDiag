@@ -83,12 +83,22 @@ class NetworkDiagnosticService : Service() {
     }
 
     private fun recordAppTrafficWindow() {
+        val sampleStartedAt = System.currentTimeMillis()
+        val sessionAtStart = tracker.snapshot()
         val result = appTrafficSampler.sample()
+        val sessionAtEnd = tracker.snapshot()
         if (!result.available) {
             if (!appTrafficUnavailableLogged) {
                 val unavailable = JSONObject()
                     .put("record_type", "app_traffic_status")
                     .put("timestamp_epoch_ms", System.currentTimeMillis())
+                    .put("sample_started_epoch_ms", sampleStartedAt)
+                    .put("session_id_start", sessionAtStart?.sessionId ?: JSONObject.NULL)
+                    .put("session_id_end", sessionAtEnd?.sessionId ?: JSONObject.NULL)
+                    .put("transport_start", sessionAtStart?.transport ?: "unknown")
+                    .put("transport_end", sessionAtEnd?.transport ?: "unknown")
+                    .put("vpn_active_start", sessionAtStart?.vpnActive ?: false)
+                    .put("vpn_active_end", sessionAtEnd?.vpnActive ?: false)
                     .put("app_traffic_available", false)
                     .put("reason", result.reason ?: "unknown")
                 log.append(unavailable)
@@ -101,6 +111,13 @@ class NetworkDiagnosticService : Service() {
         val record = JSONObject()
             .put("record_type", "app_traffic_window")
             .put("timestamp_epoch_ms", System.currentTimeMillis())
+            .put("sample_started_epoch_ms", sampleStartedAt)
+            .put("session_id_start", sessionAtStart?.sessionId ?: JSONObject.NULL)
+            .put("session_id_end", sessionAtEnd?.sessionId ?: JSONObject.NULL)
+            .put("transport_start", sessionAtStart?.transport ?: "unknown")
+            .put("transport_end", sessionAtEnd?.transport ?: "unknown")
+            .put("vpn_active_start", sessionAtStart?.vpnActive ?: false)
+            .put("vpn_active_end", sessionAtEnd?.vpnActive ?: false)
             .put("window_start_epoch_ms", result.windowStartMs)
             .put("window_end_epoch_ms", result.windowEndMs)
             .put("window_duration_ms", result.windowEndMs - result.windowStartMs)
