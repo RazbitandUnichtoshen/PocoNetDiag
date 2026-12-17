@@ -10,10 +10,10 @@ Determine whether VPN degradation is associated with mobile-network conditions, 
 - Daily background mode: immediate WorkManager snapshot followed by best-effort snapshots approximately every 15 minutes. Android may delay jobs; brief transitions between snapshots can be missed.
 - Daily snapshots include current transport/VPN state, a TCP connect result and day-to-date per-UID counters if Usage Access is granted.
 - Optional per-UID app traffic query: once per minute over a rolling 15-minute range. Android's internal accounting buckets may be much coarser, so values are approximate and not exact minute deltas.
-- Throughput probes are not implemented yet; no high-volume speed tests are performed.
+- Detailed mode downloads at most 256 KiB from a fixed HTTPS endpoint every five minutes; daily snapshots do not run throughput tests.
 
 ## Session durations
-Offer 10, 30 and 60 minute focused sessions. Default to 10 minutes and a conservative data budget. The user must explicitly start and stop each session. Daily coarse observation is a separate user-controlled WorkManager schedule.
+One button starts a detailed foreground session capped at 5h30 plus a parallel best-effort daily WorkManager schedule. One stop action cancels both. Detailed mode has a bounded partial wake lock and ongoing notification.
 
 ## A/B/A VPN comparison
 1. Keep location, mobile operator, device position and test targets constant.
@@ -31,7 +31,7 @@ For each user-selected app, perform:
 4. Force-stop it only if the user chooses to do so; observe 5 more minutes.
 5. Repeat the baseline and app phases in reverse order where practical.
 
-Current implementation can report approximate per-UID byte totals by Wi-Fi/mobile network type and display app labels locally for observed UIDs. It does not yet record foreground phases or prove which app was active at each exact byte-counter interval. Do not treat a traffic total as evidence of deliberate interference.
+Current implementation records foreground-app UID transitions and tags each probe with the foreground UID when Usage Access is granted. It also reports approximate per-UID bytes by Wi-Fi/mobile. This is timing correlation, not proof of which process caused a network effect.
 
 ## Interpretation
 - A repeatable degradation during the same app phase, followed by recovery after the phase, is a correlation worth investigating.
@@ -40,7 +40,7 @@ Current implementation can report approximate per-UID byte totals by Wi-Fi/mobil
 - Never label an app as malicious from one run. Report confidence and alternative explanations.
 
 ## Safety / data budget
-- No continuous high-volume speed tests.
+- No high-volume speed tests; the bounded download is at most 256 KiB every five minutes.
 - Set per-session and daily transfer caps.
 - Stop probes when the user stops the session, loses connectivity, or reaches the cap.
 - Never run tests covertly or upload without a direct user action.
