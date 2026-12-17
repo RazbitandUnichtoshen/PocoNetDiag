@@ -106,8 +106,19 @@ class DailyObservationWorker(
         val active = manager.activeNetwork
         val activeCaps = active?.let { manager.getNetworkCapabilities(it) }
         val vpn = activeCaps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+        val vpnTransports = if (vpn && activeCaps != null) {
+            listOf(
+                "wifi" to NetworkCapabilities.TRANSPORT_WIFI,
+                "cellular" to NetworkCapabilities.TRANSPORT_CELLULAR,
+                "ethernet" to NetworkCapabilities.TRANSPORT_ETHERNET
+            ).filter { activeCaps.hasTransport(it.second) }.map { it.first }
+        } else emptyList()
         val physical = if (activeCaps != null && !vpn) {
             activeCaps
+        } else if (vpn && vpnTransports.size == 1) {
+            activeCaps
+        } else if (vpn && vpnTransports.size > 1) {
+            null
         } else if (vpn) {
             val candidates = manager.allNetworks.mapNotNull { network ->
                 manager.getNetworkCapabilities(network)?.takeIf { caps ->
@@ -118,10 +129,9 @@ class DailyObservationWorker(
                 }
             }
             candidates.singleOrNull()
-        } else {
-            null
-        }
+        } else null
         val transport = when {
+            vpn && vpnTransports.size > 1 -> "vpn_underlying_multiple"
             vpn && physical == null -> "vpn_underlying_unknown"
             physical?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true -> "wifi"
             physical?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true -> "cellular"
