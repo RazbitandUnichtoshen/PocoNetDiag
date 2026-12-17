@@ -57,6 +57,7 @@ class NetworkDiagnosticService : Service() {
                 .put("timestamp_epoch_ms", System.currentTimeMillis())
                 .put("reason", "user_request"))
             clearDeadline()
+            DailyObservationScheduler.stop(this)
             samplingJob?.cancel()
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf(startId)
