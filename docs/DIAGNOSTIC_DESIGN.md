@@ -134,3 +134,6 @@ One button starts a user-visible foreground diagnostic service for up to 5h30 an
 
 ## Android VPN transport detail
 Android NetworkCapabilities may report VPN and its physical bearer transport(s) together. Use a single exposed Wi-Fi/cellular transport when available; mark multiple transports as vpn_underlying_multiple and missing information as vpn_underlying_unknown. Do not guess.
+
+
+Transition-triggered throughput: after VPN or physical-network changes, collect up to seven 256 KiB HTTPS samples at 10-second intervals for 70 seconds. This is specifically intended to capture speed decay during the first 30 seconds; each burst may transfer up to about 1.75 MiB.
